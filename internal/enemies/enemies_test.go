@@ -865,3 +865,149 @@ func TestProjectilePlatformCollisionTimeDilatorAndSafety(t *testing.T) {
 	}
 }
 
+func TestV2ProgressivePacingTelegraphsProjectileSpeedAndKnockback(t *testing.T) {
+	// 1. Verify telegraph durations sit in [0.80s, 1.15s] on Floor 1 and tighten to [0.50s, 0.70s] on Floor 100.
+	type telegraphCase struct {
+		name      string
+		et        model.EnemyType
+		playerPos model.Vec3
+		enemyPos  model.Vec3
+		platID    int
+	}
+	cases := []telegraphCase{
+		{"Charger", model.EnemyCharger, model.Vec3{X: 4.0, Y: 10.0, Z: 0}, model.Vec3{X: 0, Y: 10.0, Z: 0}, 1},
+		{"Crusher", model.EnemyCrusher, model.Vec3{X: 3.5, Y: 10.0, Z: 0}, model.Vec3{X: 0, Y: 10.0, Z: 0}, 1},
+		{"Bulwark", model.EnemyBulwark, model.Vec3{X: 0, Y: 10.0, Z: -3.5}, model.Vec3{X: 0, Y: 10.0, Z: 0}, 1},
+		{"WindImp", model.EnemyWindImp, model.Vec3{X: 0, Y: 10.0, Z: 0}, model.Vec3{X: 4.0, Y: 12.2, Z: 0}, -1},
+		{"Drone", model.EnemyDrone, model.Vec3{X: 0, Y: 10.0, Z: 0}, model.Vec3{X: 8.0, Y: 13.5, Z: 0}, -1},
+		{"Wraith", model.EnemyWraith, model.Vec3{X: 0, Y: 14.0, Z: 0}, model.Vec3{X: 3.0, Y: 15.0, Z: 0}, -1},
+	}
+
+	measureTelegraph := func(tc telegraphCase, floor int) float64 {
+		sys := NewSystem()
+		state := newTestState(floor, tc.playerPos)
+		e := NewEnemyForFloor(1, tc.et, floor, tc.enemyPos, tc.platID)
+		state.Room.Enemies = []model.Enemy3D{e}
+		for i := 0; i < 60; i++ {
+			sys.Update(state, model.FixedDT)
+			if state.Room.Enemies[0].State == model.EnemyTelegraph {
+				return state.Room.Enemies[0].TelegraphTime
+			}
+		}
+		t.Fatalf("%s on floor %d never entered EnemyTelegraph", tc.name, floor)
+		return 0
+	}
+
+	for _, tc := range cases {
+		t1 := measureTelegraph(tc, 1)
+		t50 := measureTelegraph(tc, 50)
+		t100 := measureTelegraph(tc, 100)
+		if t1 < 0.80 || t1 > 1.15 {
+			t.Fatalf("%s Floor 1 telegraph=%.2fs outside readable early band [0.80, 1.15]", tc.name, t1)
+		}
+		if t100 < 0.50 || t100 > 0.70 {
+			t.Fatalf("%s Floor 100 telegraph=%.2fs outside late band [0.50, 0.70]", tc.name, t100)
+		}
+		if !(t1 > t50 && t50 > t100) {
+			t.Fatalf("%s telegraph should tighten smoothly with floor: F1=%.2f F50=%.2f F100=%.2f", tc.name, t1, t50, t100)
+		}
+	}
+
+	// 2. Verify Drone projectile speeds scale calmly from [12, 16] m/s on Floor 1 to [20, 24] m/s on Floor 100.
+	measureDroneProjSpeed := func(floor int) float64 {
+		sys := NewSystem()
+		state := newTestState(floor, model.Vec3{X: 0, Y: 10.0, Z: 0})
+		drone := NewEnemyForFloor(5, model.EnemyDrone, floor, model.Vec3{X: 10.0, Y: 13.5, Z: 0}, -1)
+		state.Room.Enemies = []model.Enemy3D{drone}
+		for i := 0; i < 140; i++ {
+			sys.Update(state, model.FixedDT)
+			for _, p := range state.Room.Projectiles {
+				if !p.FromPlayer && p.Active {
+					return p.Vel.Len()
+				}
+			}
+		}
+		t.Fatalf("Drone on floor %d never fired a projectile", floor)
+		return 0
+	}
+
+	spd1 := measureDroneProjSpeed(1)
+	spd50 := measureDroneProjSpeed(50)
+	spd100 := measureDroneProjSpeed(100)
+	if spd1 < 12.0 || spd1 > 16.0 {
+		t.Fatalf("Floor 1 Drone projectile speed=%.2f m/s outside calm early range [12, 16]", spd1)
+	}
+	if spd100 < 20.0 || spd100 > 24.0 {
+		t.Fatalf("Floor 100 Drone projectile speed=%.2f m/s outside late range [20, 24]", spd100)
+	}
+	if !(spd1 < spd50 && spd50 < spd100) {
+		t.Fatalf("Drone projectile speed should scale smoothly: F1=%.2f F50=%.2f F100=%.2f", spd1, spd50, spd100)
+	}
+
+	// 3. Verify knockback impulse scales gently on Floor 1 up to strong lava-shove threat on Floor 100.
+	allTypes := []model.EnemyType{
+		model.EnemyCharger, model.EnemyCrusher, model.EnemyBulwark,
+		model.EnemyWindImp, model.EnemyDrone, model.EnemyWraith,
+	}
+	for _, et := range allTypes {
+		e1 := NewEnemyForFloor(1, et, 1, model.Vec3{}, 1)
+		e50 := NewEnemyForFloor(2, et, 50, model.Vec3{}, 1)
+		e100 := NewEnemyForFloor(3, et, 100, model.Vec3{}, 1)
+		if !(e1.KnockbackPow < e50.KnockbackPow && e50.KnockbackPow < e100.KnockbackPow) {
+			t.Fatalf("%v KnockbackPow should scale with floor: F1=%.1f F50=%.1f F100=%.1f",
+				et, e1.KnockbackPow, e50.KnockbackPow, e100.KnockbackPow)
+		}
+	}
+}
+
+func TestV2FortyEightMeterShaftBoundsClamping(t *testing.T) {
+	if model.RoomHalfWidth != 24.0 {
+		t.Fatalf("expected v2 model.RoomHalfWidth=24.0, got %.1f", model.RoomHalfWidth)
+	}
+
+	sys := NewSystem()
+	state := newTestState(10, model.Vec3{X: 0, Y: 10.0, Z: 0})
+	state.Room.HalfWidth = 0 // Verify fallback to model.RoomHalfWidth (24.0m)
+	state.Room.Platforms = []model.Platform3D{
+		{
+			ID:     1,
+			Bounds: model.AABB3{Min: model.Vec3{X: -24, Y: 9.4, Z: -24}, Max: model.Vec3{X: 24, Y: 10.0, Z: 24}},
+			Type:   model.PlatformNormal,
+		},
+	}
+
+	// Place grounded enemy at X=20 (valid in 48m shaft) and flying enemy past X=30 (must clamp at 24 - radius).
+	grounded := NewEnemyForFloor(1, model.EnemyCharger, 10, model.Vec3{X: 20.0, Y: 10.0, Z: 0}, 1)
+	flying := NewEnemyForFloor(2, model.EnemyDrone, 10, model.Vec3{X: 30.0, Y: 18.0, Z: -30.0}, -1)
+	state.Room.Enemies = []model.Enemy3D{grounded, flying}
+
+	// Spawn a projectile at X=21 moving slowly so it remains valid inside 48m shaft (not killed at old 16m bound).
+	spawnEnemyProjectile(state, 2, model.Vec3{X: 21.0, Y: 18.0, Z: 0}, model.Vec3{X: 1.0}, 0.3, 10, 8, 2, 2.0, model.RarityCommon.Color())
+
+	sys.Update(state, model.FixedDT)
+
+	if state.Room.Enemies[0].Pos.X < 19.5 || state.Room.Enemies[0].Pos.X > 20.5 {
+		t.Fatalf("expected grounded enemy at X=20 to remain freely inside 48m shaft, got X=%.2f", state.Room.Enemies[0].Pos.X)
+	}
+	wantFlyLimit := model.RoomHalfWidth - state.Room.Enemies[1].Radius
+	if math.Abs(state.Room.Enemies[1].Pos.X-wantFlyLimit) > 1e-4 || math.Abs(state.Room.Enemies[1].Pos.Z-(-wantFlyLimit)) > 1e-4 {
+		t.Fatalf("expected flying enemy clamped to ±%.2f, got pos=%+v", wantFlyLimit, state.Room.Enemies[1].Pos)
+	}
+	if len(state.Room.Projectiles) != 1 || !state.Room.Projectiles[0].Active {
+		t.Fatalf("expected enemy projectile at X=21 to remain active inside 48m shaft, got %+v", state.Room.Projectiles)
+	}
+
+	// Verify Boss aerial physics & Babel Architect teleport stay inside 48m shaft and utilize wider arena.
+	bs := NewBossSystem()
+	bossState := newTestState(100, model.Vec3{X: 0, Y: 40.0, Z: 0})
+	boss := bs.SpawnBossForFloor(100, 42)
+	boss.Pos = model.Vec3{X: 30.0, Y: 42.0, Z: 0}
+	bossState.Room.Boss = boss
+	bs.Update(bossState, model.FixedDT)
+	wantBossLimit := model.RoomHalfWidth - boss.Radius
+	if boss.Pos.X > wantBossLimit+1e-4 {
+		t.Fatalf("expected boss clamped within 48m shaft (<=%.2f), got X=%.2f", wantBossLimit, boss.Pos.X)
+	}
+}
+
+

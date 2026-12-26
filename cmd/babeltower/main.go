@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"log"
@@ -19,10 +20,11 @@ import (
 )
 
 const (
-	gameOverInputLockout = 0.35   // prevents accidental instant restart if Space was held on death
-	mouseSensitivity     = 0.0026 // radians per pixel of relative mouse movement
-	keyLookSpeedRad      = 2.25   // radians per second for arrow-key look fallback
-	maxMouseDeltaPx      = 180.0  // guards against OS window-refocus cursor spikes
+	gameOverInputLockout = 0.35                   // prevents accidental instant restart if Space was held on death
+	mouseSensitivity     = model.MouseSensitivity // calmer v2 radians per pixel of relative mouse movement
+	keyLookSpeedRad      = 2.10                   // radians per second for arrow-key look fallback
+	maxMouseDeltaPx      = 180.0                  // guards against OS window-refocus cursor spikes
+	titlePreviewSeed     = int64(20261226)        // deterministic scenic Floor 1 preview for Home Page
 )
 
 // playerItemRoller adapts items.System + current player state to model.ItemRoller3D
@@ -106,11 +108,7 @@ func NewHeadlessGame() *Game {
 }
 
 func newGameWithAudio(audioPlayer model.AudioPlayer) *Game {
-	return &Game{
-		state: &model.GameState3D{
-			Phase:  model.PhaseTitle,
-			Camera: model.DefaultCamera3D(),
-		},
+	g := &Game{
 		worldGen: worldgen.NewGenerator(),
 		physics:  physics.NewEngine(),
 		items:    items.NewSystem(),
@@ -120,6 +118,50 @@ func newGameWithAudio(audioPlayer model.AudioPlayer) *Game {
 		audio:    audioPlayer,
 		rng:      rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
+	g.state = &model.GameState3D{
+		Phase:          model.PhaseTitle,
+		MenuScreen:     model.MenuMain,
+		MenuHoveredBtn: -1,
+		FloorNumber:    1,
+		Room:           g.generatePreviewRoom(titlePreviewSeed),
+		Camera:         model.DefaultCamera3D(),
+		Muted:          audioPlayer.IsMuted(),
+	}
+	return g
+}
+
+func (g *Game) generatePreviewRoom(seed int64) *model.FloorRoom3D {
+	roller := newPlayerItemRoller(g.items, nil)
+	return g.worldGen.GenerateFloor(1, seed, roller)
+}
+
+func (g *Game) returnToMainMenu() {
+	var bestFloor int
+	var bestAlt float64
+	var keepThirdPerson bool
+	if g.state != nil {
+		bestFloor = g.state.Stats.BestFloor
+		bestAlt = g.state.Stats.BestAltitudeMeters
+		keepThirdPerson = g.state.Player.ThirdPerson
+	}
+
+	g.state = &model.GameState3D{
+		Phase:          model.PhaseTitle,
+		MenuScreen:     model.MenuMain,
+		MenuHoveredBtn: -1,
+		FloorNumber:    1,
+		Room:           g.generatePreviewRoom(titlePreviewSeed),
+		Player: model.Player3D{
+			ThirdPerson: keepThirdPerson,
+		},
+		Camera: model.DefaultCamera3D(),
+		Stats: model.RunStats3D{
+			BestFloor:          bestFloor,
+			BestAltitudeMeters: bestAlt,
+		},
+		Muted: g.audio.IsMuted(),
+	}
+	g.gameOverLockout = 0
 }
 
 func (g *Game) startNewRun() {
@@ -157,11 +199,13 @@ func (g *Game) startNewRunWithSeed(seed int64) {
 	}
 
 	g.state = &model.GameState3D{
-		Phase:       model.PhasePlaying,
-		FloorNumber: 1,
-		Room:        room,
-		Player:      player,
-		Camera:      cam,
+		Phase:          model.PhasePlaying,
+		MenuScreen:     model.MenuMain,
+		MenuHoveredBtn: -1,
+		FloorNumber:    1,
+		Room:           room,
+		Player:         player,
+		Camera:         cam,
 		Stats: model.RunStats3D{
 			Seed:               seed,
 			BestFloor:          bestFloor,
@@ -314,6 +358,13 @@ func (g *Game) syncCursorCapture() {
 func (g *Game) sampleInput() model.InputState3D {
 	var in model.InputState3D
 
+	// Always sample cursor position and left button for mouse-driven menu UI.
+	cx, cy := ebiten.CursorPosition()
+	in.MouseX = float64(cx)
+	in.MouseY = float64(cy)
+	in.MouseLeftPressed = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	in.MouseLeftHeld = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+
 	// 3D WASD movement.
 	if ebiten.IsKeyPressed(ebiten.KeyW) {
 		in.MoveForward += 1
@@ -332,10 +383,9 @@ func (g *Game) sampleInput() model.InputState3D {
 	if g.state != nil && g.state.Phase == model.PhasePlaying {
 		if !g.mouseCaptured {
 			ebiten.SetCursorMode(ebiten.CursorModeCaptured)
-			g.lastCursorX, g.lastCursorY = ebiten.CursorPosition()
+			g.lastCursorX, g.lastCursorY = cx, cy
 			g.mouseCaptured = true
 		} else {
-			cx, cy := ebiten.CursorPosition()
 			dx := model.Clamp(float64(cx-g.lastCursorX), -maxMouseDeltaPx, maxMouseDeltaPx)
 			dy := model.Clamp(float64(cy-g.lastCursorY), -maxMouseDeltaPx, maxMouseDeltaPx)
 			g.lastCursorX, g.lastCursorY = cx, cy
@@ -366,8 +416,8 @@ func (g *Game) sampleInput() model.InputState3D {
 	in.CrouchHeld = ebiten.IsKeyPressed(ebiten.KeyControlLeft) || ebiten.IsKeyPressed(ebiten.KeyControlRight) || ebiten.IsKeyPressed(ebiten.KeyC)
 
 	// Combat controls.
-	in.PrimaryFirePressed = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
-	in.PrimaryFireHeld = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	in.PrimaryFirePressed = in.MouseLeftPressed
+	in.PrimaryFireHeld = in.MouseLeftHeld
 	in.MeleePressed = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight)
 
 	// Direct weapon slot selection (1 = Ranged, 2 = Melee, Tab = toggle).
@@ -419,13 +469,39 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 	switch g.state.Phase {
 	case model.PhaseTitle:
 		g.state.TickCount++
-		if in.ConfirmPressed {
-			g.startNewRun()
+		hovered := g.renderer.MenuButtonAt(in.MouseX, in.MouseY, g.state)
+		g.state.MenuHoveredBtn = hovered
+
+		switch g.state.MenuScreen {
+		case model.MenuControls, model.MenuCompendium:
+			if (in.MouseLeftPressed && hovered == 0) || in.PausePressed {
+				g.state.MenuScreen = model.MenuMain
+				g.state.MenuHoveredBtn = -1
+			}
+		default: // MenuMain
+			if in.MouseLeftPressed && hovered >= 0 {
+				switch hovered {
+				case 0: // GIOCA
+					g.startNewRun()
+				case 1: // COMANDI
+					g.state.MenuScreen = model.MenuControls
+					g.state.MenuHoveredBtn = -1
+				case 2: // COMPENDIO OGGETTI
+					g.state.MenuScreen = model.MenuCompendium
+					g.state.MenuHoveredBtn = -1
+				case 3: // ESCI
+					g.state.QuitRequested = true
+				}
+			} else if in.ConfirmPressed {
+				g.startNewRun()
+			}
 		}
 
 	case model.PhasePlaying:
+		g.state.MenuHoveredBtn = -1
 		if in.PausePressed {
 			g.state.Phase = model.PhasePaused
+			g.state.MenuHoveredBtn = -1
 			break
 		}
 		if in.RestartPressed {
@@ -449,6 +525,7 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 
 		if !g.state.Player.Alive || g.state.Phase == model.PhaseGameOver {
 			g.state.Phase = model.PhaseGameOver
+			g.state.MenuHoveredBtn = -1
 			g.gameOverLockout = gameOverInputLockout
 		} else if reachedExit {
 			g.state.Stats.FloorsCleared = g.state.FloorNumber
@@ -457,6 +534,7 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 			}
 			if g.state.FloorNumber >= model.TotalFloors || g.state.Phase == model.PhaseVictory {
 				g.state.Phase = model.PhaseVictory
+				g.state.MenuHoveredBtn = -1
 				g.gameOverLockout = gameOverInputLockout
 			} else {
 				// Preload next floor immediately so the transition banner previews the upcoming
@@ -476,6 +554,9 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 		}
 
 	case model.PhasePaused:
+		hovered := g.renderer.MenuButtonAt(in.MouseX, in.MouseY, g.state)
+		g.state.MenuHoveredBtn = hovered
+
 		if in.ToggleCameraPressed {
 			g.state.Player.ThirdPerson = !g.state.Player.ThirdPerson
 			g.state.Camera.ThirdPerson = g.state.Player.ThirdPerson
@@ -485,8 +566,20 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 				g.state.Camera.Blend = 0.0
 			}
 		}
-		if in.PausePressed {
+
+		if in.MouseLeftPressed && hovered >= 0 {
+			switch hovered {
+			case 0: // RIPRENDI
+				g.state.Phase = model.PhasePlaying
+				g.state.MenuHoveredBtn = -1
+			case 1: // RICOMINCIA
+				g.startNewRun()
+			case 2: // MENU PRINCIPALE
+				g.returnToMainMenu()
+			}
+		} else if in.PausePressed {
 			g.state.Phase = model.PhasePlaying
+			g.state.MenuHoveredBtn = -1
 		} else if in.RestartPressed {
 			g.startNewRun()
 		}
@@ -497,8 +590,20 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 		if g.gameOverLockout > 0 {
 			g.gameOverLockout -= model.FixedDT
 		}
-		if in.RestartPressed || (g.gameOverLockout <= 0 && in.ConfirmPressed) {
+		hovered := g.renderer.MenuButtonAt(in.MouseX, in.MouseY, g.state)
+		g.state.MenuHoveredBtn = hovered
+
+		if in.MouseLeftPressed && hovered >= 0 {
+			switch hovered {
+			case 0: // NUOVA RUN
+				g.startNewRun()
+			case 1: // MENU PRINCIPALE
+				g.returnToMainMenu()
+			}
+		} else if in.RestartPressed || (g.gameOverLockout <= 0 && in.ConfirmPressed) {
 			g.startNewRun()
+		} else if in.PausePressed {
+			g.returnToMainMenu()
 		}
 	}
 
@@ -508,6 +613,9 @@ func (g *Game) StepWithInput(in model.InputState3D) {
 func (g *Game) Update() error {
 	g.StepWithInput(g.sampleInput())
 	g.syncCursorCapture()
+	if g.state != nil && g.state.QuitRequested {
+		return ebiten.Termination
+	}
 	return nil
 }
 
@@ -524,7 +632,7 @@ func main() {
 	ebiten.SetWindowTitle("The Babel Tower 3D")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetTPS(model.TPS)
-	if err := ebiten.RunGame(NewGame()); err != nil {
+	if err := ebiten.RunGame(NewGame()); err != nil && !errors.Is(err, ebiten.Termination) {
 		log.Fatal(err)
 	}
 }

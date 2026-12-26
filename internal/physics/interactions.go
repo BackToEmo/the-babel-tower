@@ -111,16 +111,24 @@ func (e *Engine) updateInteractablesAndPickups(state *model.GameState3D, input m
 
 	case interactSlot:
 		sm := &room.SlotMachines[bestIdx]
-		if input.BetCycleDelta != 0 && !sm.Spinning {
-			nTiers := len(model.SlotBetTiers)
-			sm.SelectedTier = ((sm.SelectedTier+input.BetCycleDelta)%nTiers + nTiers) % nTiers
+		maxUses := sm.MaxUses
+		if maxUses <= 0 {
+			maxUses = model.SlotMaxUses
 		}
-		if sm.Spinning {
-			state.InteractPrompt = "Slot in corso..."
+		if sm.Exhausted() {
+			state.InteractPrompt = fmt.Sprintf("Slot Machine Esaurita (0/%d)", maxUses)
 		} else {
-			state.InteractPrompt = fmt.Sprintf("[E] Slot (%d Monete) [Q/Rotella: cambia]", sm.CurrentBet())
-			if input.InteractPressed {
-				e.interactWithSlot(state, sm, items, rng)
+			if input.BetCycleDelta != 0 && !sm.Spinning {
+				nTiers := len(model.SlotBetTiers)
+				sm.SelectedTier = ((sm.SelectedTier+input.BetCycleDelta)%nTiers + nTiers) % nTiers
+			}
+			if sm.Spinning {
+				state.InteractPrompt = "Slot in corso..."
+			} else {
+				state.InteractPrompt = fmt.Sprintf("[E] Slot Machine (%d Monete) — Tentativi: %d/%d  [Q/Rotella: puntata]", sm.CurrentBet(), sm.UsesRemaining(), maxUses)
+				if input.InteractPressed {
+					e.interactWithSlot(state, sm, items, rng)
+				}
 			}
 		}
 
@@ -162,7 +170,7 @@ func (e *Engine) interactWithChest(state *model.GameState3D, chest *model.LootCh
 }
 
 func (e *Engine) interactWithSlot(state *model.GameState3D, sm *model.SlotMachine, items model.ItemSystem3D, rng *rand.Rand) {
-	if sm.Spinning {
+	if sm.Spinning || sm.Exhausted() {
 		return
 	}
 	if items != nil {

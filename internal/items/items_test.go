@@ -3,6 +3,7 @@ package items
 import (
 	"math"
 	"math/rand"
+	"strings"
 	"testing"
 
 	"the-babel-tower/internal/model"
@@ -193,17 +194,17 @@ func TestSlotMachineDistributionsAllFiveTiersAndDuplicateProtection(t *testing.T
 			}
 		}
 
-		if mean <= prevMean+0.35 {
+		if mean <= prevMean+0.25 {
 			t.Errorf("expected sharply higher mean rarity for bet %d: got %.3f, prev %.3f", bet, mean, prevMean)
 		}
 		prevMean = mean
 	}
 
-	// Verify 1000-coin jackpot tier with high Luck boosts Ultra Rare share above 80%.
+	// Verify 1000-coin jackpot tier conditional Ultra Rare share (45/70 ≈ 64.29% at 0 luck, >= 80% at max luck).
 	wBase := sys.SlotRarityWeights(1000, 0.0)
 	wLuck := sys.SlotRarityWeights(1000, 1.50)
-	if math.Abs(wBase[model.RarityUltraRare]-0.70) > 1e-6 {
-		t.Errorf("bet 1000 base UltraRare = %.4f, want 0.70", wBase[model.RarityUltraRare])
+	if math.Abs(wBase[model.RarityUltraRare]-45.0/70.0) > 1e-6 {
+		t.Errorf("bet 1000 base UltraRare = %.4f, want %.4f", wBase[model.RarityUltraRare], 45.0/70.0)
 	}
 	if wLuck[model.RarityUltraRare] < 0.80 {
 		t.Errorf("bet 1000 max-luck UltraRare = %.4f, want >= 0.80", wLuck[model.RarityUltraRare])
@@ -251,7 +252,7 @@ func TestSpinSlotMachineStateTransitionsAndCoinDeduction(t *testing.T) {
 		LeverJiggle:  model.NewJiggleSpring1D(190, 6.8, 0.45),
 	}
 
-	// Insufficient coins: must not spin or deduct.
+	// Insufficient coins: must not spin, consume a use, or deduct.
 	sys.SpinSlotMachine(gs, slot, rng)
 	if gs.Player.Coins != 120 || slot.Uses != 0 || slot.Spinning {
 		t.Fatalf("insufficient coins mutated slot/player: coins=%d uses=%d spinning=%v",
@@ -261,27 +262,38 @@ func TestSpinSlotMachineStateTransitionsAndCoinDeduction(t *testing.T) {
 		t.Fatal("expected feedback notification and sound on insufficient coins")
 	}
 
-	// Switch to tier 2 (100 coins): must deduct 100 coins, spin lever, grant item >= Non Comune.
+	// Switch to tier 2 (100 coins): must deduct 100 coins, spin lever, and record win or loss cleanly.
 	slot.SelectedTier = 2
 	sys.SpinSlotMachine(gs, slot, rng)
 	if gs.Player.Coins != 20 {
 		t.Fatalf("Coins after 100-bet spin = %d, want 20", gs.Player.Coins)
 	}
-	if gs.Stats.CoinsSpent != 100 || gs.Stats.SlotsSpun != 1 || gs.Stats.TotalItemsCollected != 1 {
+	if gs.Stats.CoinsSpent != 100 || gs.Stats.SlotsSpun != 1 {
 		t.Fatalf("unexpected RunStats3D after spin: %+v", gs.Stats)
 	}
-	if !slot.Spinning || slot.SpinTimer <= 0 || slot.Uses != 1 {
-		t.Fatalf("slot spin animation not triggered: spinning=%v timer=%.2f uses=%d",
-			slot.Spinning, slot.SpinTimer, slot.Uses)
+	if !slot.Spinning || slot.SpinTimer <= 0 || slot.Uses != 1 || slot.UsesRemaining() != 2 {
+		t.Fatalf("slot spin animation/uses not updated: spinning=%v timer=%.2f uses=%d rem=%d",
+			slot.Spinning, slot.SpinTimer, slot.Uses, slot.UsesRemaining())
 	}
 	if slot.LeverJiggle.Vel == 0 {
 		t.Error("expected LeverJiggle velocity impulse on slot pull")
 	}
-	if slot.LastResult != model.SlotResultItem && slot.LastResult != model.SlotResultJackpot {
-		t.Errorf("unexpected LastResult = %v", slot.LastResult)
-	}
-	if len(gs.Player.ItemOrder) != 1 {
-		t.Errorf("expected 1 item granted to player, got %d", len(gs.Player.ItemOrder))
+	if slot.LastWon {
+		if slot.LastResult != model.SlotResultItem && slot.LastResult != model.SlotResultJackpot {
+			t.Errorf("unexpected winning LastResult = %v", slot.LastResult)
+		}
+		if len(gs.Player.ItemOrder) != 1 || gs.Stats.TotalItemsCollected != 1 {
+			t.Errorf("expected 1 item granted on win, got order=%d total=%d",
+				len(gs.Player.ItemOrder), gs.Stats.TotalItemsCollected)
+		}
+	} else {
+		if slot.LastResult != model.SlotResultMiss || slot.LastOutcomeText != "PERSO! Nessun premio" {
+			t.Errorf("unexpected losing state: result=%v outcome=%q", slot.LastResult, slot.LastOutcomeText)
+		}
+		if len(gs.Player.ItemOrder) != 0 || gs.Stats.TotalItemsCollected != 0 {
+			t.Errorf("expected 0 items granted on loss, got order=%d total=%d",
+				len(gs.Player.ItemOrder), gs.Stats.TotalItemsCollected)
+		}
 	}
 
 	// Attempting to spin while already spinning must be ignored.
@@ -292,10 +304,203 @@ func TestSpinSlotMachineStateTransitionsAndCoinDeduction(t *testing.T) {
 	}
 }
 
+func TestSlotMachineMaxThreeTriesEnforcement(t *testing.T) {
+	sys := NewSystem()
+	rng := rand.New(rand.NewSource(777))
+
+	gs := &model.GameState3D{
+		FloorNumber: 8,
+		Player:      model.NewPlayer3D(0, model.Vec3{}),
+		Camera:      model.DefaultCamera3D(),
+	}
+	gs.Player.Coins = 500
+	slot := &model.SlotMachine{
+		ID:           2,
+		Pos:          model.Vec3{X: 1, Y: 5, Z: 1},
+		SelectedTier: 0, // 10 coins
+		LeverJiggle:  model.NewJiggleSpring1D(190, 6.8, 0.45),
+	}
+
+	if slot.UsesRemaining() != 3 || slot.Exhausted() {
+		t.Fatalf("fresh slot: remaining=%d exhausted=%v, want 3/false", slot.UsesRemaining(), slot.Exhausted())
+	}
+
+	// Perform 3 spins: remaining tries must transition 3 -> 2 -> 1 -> 0.
+	for spin := 1; spin <= 3; spin++ {
+		slot.Spinning = false
+		slot.SpinTimer = 0
+		prevCoins := gs.Player.Coins
+		sys.SpinSlotMachine(gs, slot, rng)
+		wantRem := 3 - spin
+		if slot.Uses != spin || slot.UsesRemaining() != wantRem {
+			t.Fatalf("after spin %d: uses=%d remaining=%d, want %d/%d",
+				spin, slot.Uses, slot.UsesRemaining(), spin, wantRem)
+		}
+		if gs.Player.Coins != prevCoins-10 {
+			t.Fatalf("after spin %d: coins=%d, want %d", spin, gs.Player.Coins, prevCoins-10)
+		}
+		if spin < 3 && slot.Exhausted() {
+			t.Fatalf("slot exhausted prematurely on spin %d", spin)
+		}
+	}
+
+	if !slot.Exhausted() || slot.UsesRemaining() != 0 {
+		t.Fatalf("after 3 spins: exhausted=%v remaining=%d, want true/0", slot.Exhausted(), slot.UsesRemaining())
+	}
+
+	// 4th attempt must be rejected cleanly without deducting coins or spinning.
+	slot.Spinning = false
+	slot.SpinTimer = 0
+	coinsBefore := gs.Player.Coins
+	itemsBefore := gs.Stats.TotalItemsCollected
+	spinsBefore := gs.Stats.SlotsSpun
+	gs.Notifications = nil
+	sys.SpinSlotMachine(gs, slot, rng)
+
+	if gs.Player.Coins != coinsBefore {
+		t.Errorf("4th attempt deducted coins: got %d, want %d", gs.Player.Coins, coinsBefore)
+	}
+	if slot.Spinning || slot.Uses != 3 || gs.Stats.SlotsSpun != spinsBefore || gs.Stats.TotalItemsCollected != itemsBefore {
+		t.Errorf("4th attempt mutated slot/stats: spinning=%v uses=%d spins=%d items=%d",
+			slot.Spinning, slot.Uses, gs.Stats.SlotsSpun, gs.Stats.TotalItemsCollected)
+	}
+	if len(gs.Notifications) == 0 || gs.Notifications[0].Title != "Slot esaurita! (0/3 tentativi)" {
+		t.Errorf("expected exhausted Italian toast, got %+v", gs.Notifications)
+	}
+}
+
+func TestSlotMachineRealLossesAndWinsAcrossAllFiveTiers(t *testing.T) {
+	sys := NewSystem()
+
+	// Verify luck reduces loss chance but NEVER drops below 18%.
+	for _, bet := range model.SlotBetTiers {
+		baseLoss := sys.SlotLossChance(bet, 0.0)
+		luckyLoss := sys.SlotLossChance(bet, capLuckBonus)
+		if luckyLoss >= baseLoss {
+			t.Errorf("bet %d: max luck should reduce loss chance: base=%.3f lucky=%.3f", bet, baseLoss, luckyLoss)
+		}
+		if luckyLoss < 0.18-1e-9 {
+			t.Errorf("bet %d: loss chance dropped below 18%% floor: %.4f", bet, luckyLoss)
+		}
+	}
+
+	const trialsPerTier = 1200
+	prevWinMean := -1.0
+
+	for tierIdx, bet := range model.SlotBetTiers {
+		rng := rand.New(rand.NewSource(int64(5000 + tierIdx*313)))
+		losses := 0
+		wins := 0
+		raritySum := 0.0
+
+		for i := 0; i < trialsPerTier; i++ {
+			gs := &model.GameState3D{
+				FloorNumber: 25,
+				Player:      model.NewPlayer3D(0, model.Vec3{}),
+				Camera:      model.DefaultCamera3D(),
+			}
+			gs.Player.Coins = bet
+			slot := &model.SlotMachine{
+				ID:           10 + tierIdx,
+				Pos:          model.Vec3{X: 2, Y: 12, Z: -3},
+				SelectedTier: tierIdx,
+				MaxUses:      model.SlotMaxUses,
+				LeverJiggle:  model.NewJiggleSpring1D(190, 6.8, 0.45),
+			}
+
+			sys.SpinSlotMachine(gs, slot, rng)
+
+			if gs.Player.Coins != 0 {
+				t.Fatalf("bet %d trial %d: coins not deducted (got %d)", bet, i, gs.Player.Coins)
+			}
+			if slot.Uses != 1 || slot.UsesRemaining() != 2 {
+				t.Fatalf("bet %d trial %d: unexpected uses=%d rem=%d", bet, i, slot.Uses, slot.UsesRemaining())
+			}
+
+			if !slot.LastWon {
+				losses++
+				if slot.LastResult != model.SlotResultMiss {
+					t.Fatalf("bet %d loss: LastResult=%v, want SlotResultMiss", bet, slot.LastResult)
+				}
+				if slot.LastOutcomeText != "PERSO! Nessun premio" {
+					t.Fatalf("bet %d loss: LastOutcomeText=%q, want %q", bet, slot.LastOutcomeText, "PERSO! Nessun premio")
+				}
+				if len(gs.Player.ItemOrder) != 0 || gs.Stats.TotalItemsCollected != 0 {
+					t.Fatalf("bet %d loss granted an item!", bet)
+				}
+				if len(gs.Particles) == 0 {
+					t.Fatalf("bet %d loss emitted no dust particles", bet)
+				}
+				hasLoseSound := false
+				for _, ev := range gs.SoundQueue {
+					if ev.Type == model.SoundSlotLose {
+						hasLoseSound = true
+					}
+				}
+				if !hasLoseSound {
+					t.Fatalf("bet %d loss did not queue SoundSlotLose", bet)
+				}
+				if len(gs.Notifications) == 0 ||
+					!strings.Contains(gs.Notifications[0].Title, "SLOT: Hai perso") ||
+					!strings.Contains(gs.Notifications[0].Title, "(Rimasti: 2/3)") {
+					t.Fatalf("bet %d loss toast unexpected: %+v", bet, gs.Notifications)
+				}
+			} else {
+				wins++
+				if len(gs.Player.ItemOrder) != 1 || gs.Stats.TotalItemsCollected != 1 {
+					t.Fatalf("bet %d win did not grant exactly 1 item: order=%d total=%d",
+						bet, len(gs.Player.ItemOrder), gs.Stats.TotalItemsCollected)
+				}
+				wonID := gs.Player.ItemOrder[0]
+				def, ok := sys.GetItem(wonID)
+				if !ok {
+					t.Fatalf("bet %d win granted unknown item %q", bet, wonID)
+				}
+				if slot.LastOutcomeText != def.NameIT {
+					t.Fatalf("bet %d win: LastOutcomeText=%q, want %q", bet, slot.LastOutcomeText, def.NameIT)
+				}
+				wantSound := model.SoundSlotWin
+				if def.Rarity >= model.RaritySuperRare {
+					wantSound = model.SoundSlotJackpot
+				}
+				hasWinSound := false
+				for _, ev := range gs.SoundQueue {
+					if ev.Type == wantSound {
+						hasWinSound = true
+					}
+				}
+				if !hasWinSound {
+					t.Fatalf("bet %d win (%s) did not queue expected sound %v", bet, def.Rarity, wantSound)
+				}
+				if len(gs.Notifications) == 0 || !strings.Contains(gs.Notifications[0].Title, "(Rimasti: 2/3)") {
+					t.Fatalf("bet %d win toast missing remaining tries: %+v", bet, gs.Notifications)
+				}
+				raritySum += float64(def.Rarity)
+			}
+		}
+
+		if losses == 0 || wins == 0 {
+			t.Fatalf("bet %d must produce BOTH losses and wins, got losses=%d wins=%d", bet, losses, wins)
+		}
+		empLoss := float64(losses) / float64(trialsPerTier)
+		wantLoss := sys.SlotLossChance(bet, 0.0)
+		if math.Abs(empLoss-wantLoss) > 0.04 {
+			t.Errorf("bet %d empirical loss rate=%.3f, want ~%.3f", bet, empLoss, wantLoss)
+		}
+
+		winMean := raritySum / float64(wins)
+		if winMean <= prevWinMean+0.20 {
+			t.Errorf("bet %d winning mean rarity=%.3f did not increase meaningfully over prev=%.3f",
+				bet, winMean, prevWinMean)
+		}
+		prevWinMean = winMean
+	}
+}
+
 func TestParkourIdolBuffDebuffDistributionAndSafeClamping(t *testing.T) {
 	sys := NewSystem()
 
-	// 1. Empirical Buff vs Debuff split (~60/40 at 0 luck, higher buff rate at max luck).
+	// 1. Empirical Buff vs Debuff split (~58/42 at 0 luck, higher buff rate at max luck).
 	runTrials := func(luck float64, seed int64) (buffRate float64, uniqueDescs int) {
 		rng := rand.New(rand.NewSource(seed))
 		descs := make(map[string]bool)
@@ -322,8 +527,8 @@ func TestParkourIdolBuffDebuffDistributionAndSafeClamping(t *testing.T) {
 	if uniqueCount != 12 {
 		t.Errorf("expected all 12 distinct Parkour Idol outcomes to occur, got %d", uniqueCount)
 	}
-	if math.Abs(baseBuffRate-0.60) > 0.03 {
-		t.Errorf("base idol buff rate = %.3f, want ~0.60", baseBuffRate)
+	if math.Abs(baseBuffRate-0.58) > 0.03 {
+		t.Errorf("base idol buff rate = %.3f, want ~0.58", baseBuffRate)
 	}
 	luckyBuffRate, _ := runTrials(1.0, 606)
 	if luckyBuffRate <= baseBuffRate+0.03 {

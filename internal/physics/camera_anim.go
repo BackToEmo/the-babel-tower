@@ -15,23 +15,23 @@ func (e *Engine) updateJiggleAndAnimation(state *model.GameState3D, input model.
 	// --- 1. Step Player Jiggle Springs ---
 	// Subtle mouse-look sway into WeaponJiggle.
 	weaponImpulse := model.Vec3{
-		X: model.Clamp(-input.LookDeltaX*1.4, -0.6, 0.6),
-		Y: model.Clamp(-input.LookDeltaY*1.1, -0.5, 0.5),
+		X: model.Clamp(-input.LookDeltaX*1.15, -0.5, 0.5),
+		Y: model.Clamp(-input.LookDeltaY*0.95, -0.42, 0.42),
 		Z: 0,
 	}
 	// Stride bob impulse while running/sprinting on ground.
 	if p.Grounded && !p.Sliding && horizSpeed > 1.2 {
-		bobFreq := 9.0
+		bobFreq := 8.0
 		if horizSpeed > model.WalkSpeed*1.05 {
-			bobFreq = 13.0
+			bobFreq = 11.5
 		}
 		p.HeadBobPhase += dt * bobFreq
 		if p.HeadBobPhase > 2*math.Pi {
 			p.HeadBobPhase -= 2 * math.Pi
 		}
 		bobAmp := model.Clamp(horizSpeed/model.SprintSpeed, 0.2, 1.0)
-		weaponImpulse.X += math.Cos(p.HeadBobPhase) * 0.14 * bobAmp
-		weaponImpulse.Y += math.Abs(math.Sin(p.HeadBobPhase)) * 0.16 * bobAmp
+		weaponImpulse.X += math.Cos(p.HeadBobPhase) * 0.12 * bobAmp
+		weaponImpulse.Y += math.Abs(math.Sin(p.HeadBobPhase)) * 0.14 * bobAmp
 	} else if p.WallRunning {
 		p.HeadBobPhase += dt * 15.0
 		if p.HeadBobPhase > 2*math.Pi {
@@ -183,7 +183,7 @@ func (e *Engine) updateJiggleAndAnimation(state *model.GameState3D, input model.
 		targetRoll = -5.0 * deg2rad
 	}
 
-	lerpRate := model.Clamp(dt*11.0, 0, 1)
+	lerpRate := model.Clamp(dt*9.0, 0, 1)
 	p.LeanAngle = model.LerpFloat(p.LeanAngle, targetLean, lerpRate)
 	p.CameraRoll = model.LerpFloat(p.CameraRoll, targetRoll, lerpRate)
 }
@@ -231,9 +231,9 @@ func (e *Engine) updateCamera(state *model.GameState3D, dt float64) {
 	eyePos := p.EyePos()
 	if p.Grounded && !p.Sliding && p.Vel.HorizontalLen() > 1.2 {
 		bobAmp := model.Clamp(p.Vel.HorizontalLen()/model.SprintSpeed, 0.2, 1.0)
-		eyePos.Y += math.Abs(math.Sin(p.HeadBobPhase)) * 0.055 * bobAmp
+		eyePos.Y += math.Abs(math.Sin(p.HeadBobPhase)) * 0.045 * bobAmp
 	} else if p.WallClimbing {
-		eyePos.Y += math.Sin(p.HeadBobPhase) * 0.045
+		eyePos.Y += math.Sin(p.HeadBobPhase) * 0.04
 	}
 
 	// 3rd-person over-shoulder desired camera with raycast pull-in against platforms & shaft walls.
@@ -284,10 +284,10 @@ func (e *Engine) updateCamera(state *model.GameState3D, dt float64) {
 	targetFOV := model.DefaultFOVDeg
 	horizSpd := p.Vel.HorizontalLen()
 	if p.DashTimer > 0 || (p.Grapple.Active && p.Grapple.Attached) {
-		targetFOV = model.SprintFOVDeg + 6.0
+		targetFOV = model.SprintFOVDeg + 4.0
 	} else if p.Sliding || p.WallRunning || horizSpd > model.WalkSpeed*1.12 {
 		speedRatio := model.Clamp((horizSpd-model.WalkSpeed)/(model.SlideInitialSpeed-model.WalkSpeed), 0, 1)
-		targetFOV = model.LerpFloat(model.DefaultFOVDeg, model.SprintFOVDeg+4.0, speedRatio)
+		targetFOV = model.LerpFloat(model.DefaultFOVDeg, model.SprintFOVDeg+2.5, speedRatio)
 	}
-	cam.FOVDeg = model.LerpFloat(cam.FOVDeg, targetFOV, model.Clamp(dt*9.0, 0, 1))
+	cam.FOVDeg = model.LerpFloat(cam.FOVDeg, targetFOV, model.Clamp(dt*7.5, 0, 1))
 }

@@ -46,6 +46,52 @@ type ExitPortal3D struct {
 	Pulse  float64
 }
 
+// ObstacleType identifies the 5 distinct 3D kinetic/environmental parkour hazards and aids.
+type ObstacleType int
+
+const (
+	ObstaclePendulum  ObstacleType = iota // Swinging wrecking pendulum on overhead pivot — knocks player back on contact
+	ObstacleSweeper                       // Rotating horizontal sweeper blade/bar mounted on a hub — jump over or slide under
+	ObstacleLaserGate                     // Pulsing/cycling energy laser barrier between two pylons — clear telegraph before active
+	ObstacleUpdraft                       // Thermal air vent / geyser column that lifts player smoothly upward
+	ObstacleBumper                        // Floating repulsor orb that bounces player outward + slightly up
+)
+
+// NameIT returns the Italian display name for the obstacle archetype.
+func (o ObstacleType) NameIT() string {
+	switch o {
+	case ObstaclePendulum:
+		return "Pendolo"
+	case ObstacleSweeper:
+		return "Barra Rotante"
+	case ObstacleLaserGate:
+		return "Barriera Laser"
+	case ObstacleUpdraft:
+		return "Corrente Ascendente"
+	case ObstacleBumper:
+		return "Repulsore"
+	default:
+		return "Ostacolo"
+	}
+}
+
+// Obstacle3D represents a dynamic 3D parkour obstacle or environmental aid inside FloorRoom3D.
+type Obstacle3D struct {
+	ID           int
+	Type         ObstacleType
+	Anchor       Vec3 // pivot, hub, or base center position in meters
+	Pos          Vec3 // current dynamic world-space center
+	Size         Vec3 // half-extents or radius/length/height depending on Type
+	Axis         Vec3 // swing/rotation/beam/lift axis
+	Phase        float64
+	Speed        float64
+	Amplitude    float64
+	Active       bool
+	CycleTimer   float64
+	Telegraphing bool
+	Jiggle       JiggleSpring1D
+}
+
 // EnemyType identifies the 6 distinct 3D enemy archetypes (3 grounded + 3 flying).
 type EnemyType int
 

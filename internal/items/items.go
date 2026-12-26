@@ -733,40 +733,83 @@ func (s *System) RarityWeights(floor int, luck float64) [5]float64 {
 	return normalizeWeights(w)
 }
 
-// SlotRarityWeights returns normalized rarity probabilities for one of the 5 Slot Machine
-// bet tiers (10, 50, 100, 200, 1000) adjusted by luck bonus L in [0.0, 1.50].
+// SlotLossChance returns the probability in [0.18, 0.42] that a Slot Machine spin
+// loses (grants no item) for a given bet tier and player luck bonus.
+// Player LuckBonus slightly reduces loss chance, capped at a minimum 18% risk of losing.
+func (s *System) SlotLossChance(bet int, luck float64) float64 {
+	var baseLoss float64
+	switch {
+	case bet <= model.SlotBetTiers[0]: // 10 coins: ~42% loss
+		baseLoss = 0.42
+	case bet <= model.SlotBetTiers[1]: // 50 coins: ~40% loss
+		baseLoss = 0.40
+	case bet <= model.SlotBetTiers[2]: // 100 coins: ~38% loss
+		baseLoss = 0.38
+	case bet <= model.SlotBetTiers[3]: // 200 coins: ~36% loss
+		baseLoss = 0.36
+	default: // 1000 coins: ~30% loss (high-stakes)
+		baseLoss = 0.30
+	}
+
+	luck = model.Clamp(luck, 0.0, capLuckBonus)
+	loss := baseLoss - 0.08*luck
+	if loss < 0.18 {
+		loss = 0.18
+	}
+	return loss
+}
+
+// SlotRarityWeights returns normalized conditional rarity probabilities (given a winning spin)
+// for one of the 5 Slot Machine bet tiers (10, 50, 100, 200, 1000) adjusted by luck bonus L in [0.0, 1.50].
+// Combined with SlotLossChance at 0 luck:
+//   - Bet   10: ~42% LOSS, ~46% Comune, ~12% Non Comune
+//   - Bet   50: ~40% LOSS, ~40% Non Comune, ~18% Raro, ~2% Super Raro
+//   - Bet  100: ~38% LOSS, ~40% Raro, ~19% Super Raro, ~3% Ultra Raro
+//   - Bet  200: ~36% LOSS, ~44% Super Raro, ~20% Ultra Raro
+//   - Bet 1000: ~30% LOSS, ~25% Super Raro, ~45% Ultra Raro
 func (s *System) SlotRarityWeights(bet int, luck float64) [5]float64 {
 	var w [5]float64
 	switch {
 	case bet <= model.SlotBetTiers[0]: // 10 coins
-		w = [5]float64{62, 25, 9, 3, 1}
+		w = [5]float64{46, 12, 0, 0, 0}
 	case bet <= model.SlotBetTiers[1]: // 50 coins
-		w = [5]float64{15, 48, 26, 8, 3}
+		w = [5]float64{0, 40, 18, 2, 0}
 	case bet <= model.SlotBetTiers[2]: // 100 coins
-		w = [5]float64{0, 14, 48, 28, 10}
+		w = [5]float64{0, 0, 40, 19, 3}
 	case bet <= model.SlotBetTiers[3]: // 200 coins
-		w = [5]float64{0, 0, 18, 54, 28}
-	default: // 1000 coins — Ultra Rare Jackpot tier
-		w = [5]float64{0, 0, 0, 30, 70}
+		w = [5]float64{0, 0, 0, 44, 20}
+	default: // 1000 coins — high-stakes Ultra Rare tier
+		w = [5]float64{0, 0, 0, 25, 45}
 	}
 
 	luck = model.Clamp(luck, 0.0, capLuckBonus)
 	if luck > 0 {
-		hasLower := w[model.RarityCommon] > 0 || w[model.RarityUncommon] > 0 || w[model.RarityRare] > 0
 		if w[model.RarityCommon] > 0 {
-			w[model.RarityCommon] *= math.Max(0.30, 1.0-0.55*luck)
+			w[model.RarityCommon] *= math.Max(0.45, 1.0-0.35*luck)
 		}
 		if w[model.RarityUncommon] > 0 {
-			w[model.RarityUncommon] *= math.Max(0.65, 1.0-0.12*luck)
+			if w[model.RarityCommon] == 0 {
+				w[model.RarityUncommon] *= math.Max(0.60, 1.0-0.25*luck)
+			} else {
+				w[model.RarityUncommon] *= 1.0 + 0.35*luck
+			}
 		}
 		if w[model.RarityRare] > 0 {
-			w[model.RarityRare] *= 1.0 + 0.40*luck
+			if w[model.RarityUncommon] == 0 {
+				w[model.RarityRare] *= math.Max(0.65, 1.0-0.20*luck)
+			} else {
+				w[model.RarityRare] *= 1.0 + 0.35*luck
+			}
 		}
-		if w[model.RaritySuperRare] > 0 && hasLower {
-			w[model.RaritySuperRare] *= 1.0 + 0.75*luck
+		if w[model.RaritySuperRare] > 0 {
+			if w[model.RarityRare] == 0 {
+				w[model.RaritySuperRare] *= math.Max(0.70, 1.0-0.15*luck)
+			} else {
+				w[model.RaritySuperRare] *= 1.0 + 0.60*luck
+			}
 		}
 		if w[model.RarityUltraRare] > 0 {
-			w[model.RarityUltraRare] *= 1.0 + 1.15*luck
+			w[model.RarityUltraRare] *= 1.0 + 0.75*luck
 		}
 	}
 
@@ -1217,8 +1260,8 @@ func (s *System) synergySatisfied(syn model.SynergyDef, inv map[model.ItemID]int
 	return len(syn.Required) > 0
 }
 
-// ApplyParkourIdol rolls a random Parkour Idol Buff (~60%, up to 70% with Luck) or
-// Debuff (~40%, down to 30% with Luck), mutates p.IdolMod, recalculates p.Stats with
+// ApplyParkourIdol rolls a random Parkour Idol Buff (~58%, up to 68% with Luck) or
+// Debuff (~42%, down to 32% with Luck), mutates p.IdolMod, recalculates p.Stats with
 // safe clamps, and returns a crisp Italian description plus wasBuff.
 func (s *System) ApplyParkourIdol(p *model.Player3D, rng *rand.Rand) (desc string, wasBuff bool) {
 	if p == nil {
@@ -1229,7 +1272,7 @@ func (s *System) ApplyParkourIdol(p *model.Player3D, rng *rand.Rand) (desc strin
 	}
 
 	luck := s.PlayerLuck(p)
-	buffChance := 0.60 + 0.10*model.Clamp(luck/capLuckBonus, 0.0, 1.0)
+	buffChance := 0.58 + 0.10*model.Clamp(luck/capLuckBonus, 0.0, 1.0)
 
 	var chosen idolOutcome
 	if rng.Float64() < buffChance {
@@ -1243,15 +1286,31 @@ func (s *System) ApplyParkourIdol(p *model.Player3D, rng *rand.Rand) (desc strin
 	return fmt.Sprintf("%s: %s", chosen.TitleIT, chosen.EffectIT), chosen.IsBuff
 }
 
-// SpinSlotMachine handles a Slot Machine bet interaction: validates and deducts coins
-// for slot.CurrentBet(), triggers lever jiggle & spin animation, rolls an item using
-// the exact bet tier probability distribution, grants it to the player, and queues
-// Italian notifications, 3D particles, and sound events.
+// SpinSlotMachine handles a Slot Machine bet interaction: enforces max uses (default 3),
+// validates and deducts coins for slot.CurrentBet(), triggers lever jiggle & spin animation,
+// rolls a real win/loss outcome (with Luck slightly reducing loss risk down to an 18% floor),
+// and queues Italian notifications, 3D particles, and sound events.
 func (s *System) SpinSlotMachine(state *model.GameState3D, slot *model.SlotMachine, rng *rand.Rand) {
 	if state == nil || slot == nil {
 		return
 	}
 	if slot.Spinning && slot.SpinTimer > 0 {
+		return
+	}
+	if slot.MaxUses <= 0 {
+		slot.MaxUses = model.SlotMaxUses
+	}
+	if slot.Exhausted() {
+		msg := fmt.Sprintf("Slot esaurita! (0/%d tentativi)", slot.MaxUses)
+		slot.LastResult = model.SlotResultNone
+		slot.LastResultText = msg
+		state.QueueSoundAt(model.SoundSlotLose, slot.Pos, 0.70, 0.80)
+		state.AddNotification(model.Notification{
+			Title:    msg,
+			Subtitle: "Hai usato tutti i tentativi di questa Slot Machine",
+			Color:    color.RGBA{R: 185, G: 85, B: 85, A: 255},
+			MaxTimer: 2.4,
+		})
 		return
 	}
 	if rng == nil {
@@ -1279,15 +1338,44 @@ func (s *System) SpinSlotMachine(state *model.GameState3D, slot *model.SlotMachi
 	slot.Spinning = true
 	slot.SpinTimer = model.SlotSpinDuration
 	slot.LeverJiggle.AddImpulse(-12.0)
+	state.QueueSoundAt(model.SoundSlotSpin, slot.Pos, 0.85, 1.0)
 
 	luck := s.PlayerLuck(&state.Player)
+	rem := slot.UsesRemaining()
+	maxUses := slot.MaxUses
+
+	// Real loss chance on every spin (luck slightly reduces risk, capped at >= 18% loss).
+	if rng.Float64() < s.SlotLossChance(bet, luck) {
+		slot.LastWon = false
+		slot.LastResult = model.SlotResultMiss
+		slot.LastOutcomeText = "PERSO! Nessun premio"
+		slot.LastResultText = slot.LastOutcomeText
+		state.QueueSoundAt(model.SoundSlotLose, slot.Pos, 0.95, 0.90)
+
+		sub := "PERSO! Nessun premio"
+		if rem == 0 {
+			sub = "PERSO! Nessun premio — Slot esaurita"
+		}
+		state.AddNotification(model.Notification{
+			Title:    fmt.Sprintf("SLOT: Hai perso %d monete! (Rimasti: %d/%d)", bet, rem, maxUses),
+			Subtitle: sub,
+			Color:    color.RGBA{R: 195, G: 44, B: 44, A: 255},
+			MaxTimer: 3.4,
+		})
+		spawnDustParticles(state, slot.Pos.Add(model.Vec3{Y: 1.35}), color.RGBA{R: 145, G: 28, B: 28, A: 255}, 14, rng)
+		return
+	}
+
+	// Winning spin: roll item from bet tier's rarity distribution with duplicate protection.
+	slot.LastWon = true
 	itemID, rarity := s.RollSlotMachine(bet, luck, state.Player.Inventory, rng)
 	newlyUnlocked := s.ApplyPickup(&state.Player, itemID)
 	state.Stats.TotalItemsCollected++
 	state.Stats.SynergiesUnlocked += len(newlyUnlocked)
 
 	def, _ := s.GetItem(itemID)
-	if rarity == model.RarityUltraRare {
+	slot.LastOutcomeText = def.NameIT
+	if rarity >= model.RaritySuperRare {
 		slot.LastResult = model.SlotResultJackpot
 		slot.LastResultText = fmt.Sprintf("JACKPOT! %s (%s)", def.NameIT, rarity.String())
 		state.QueueSoundAt(model.SoundSlotJackpot, slot.Pos, 1.0, 1.0)
@@ -1296,11 +1384,10 @@ func (s *System) SpinSlotMachine(state *model.GameState3D, slot *model.SlotMachi
 		slot.LastResultText = fmt.Sprintf("%s (%s)", def.NameIT, rarity.String())
 		state.QueueSoundAt(model.SoundSlotWin, slot.Pos, 0.95, 1.0)
 	}
-	state.QueueSoundAt(model.SoundSlotSpin, slot.Pos, 0.85, 1.0)
 
-	title := fmt.Sprintf("Slot (%d M): %s", bet, def.NameIT)
-	if rarity == model.RarityUltraRare {
-		title = fmt.Sprintf("JACKPOT! %s [%s]", def.NameIT, rarity.String())
+	title := fmt.Sprintf("SLOT (%d M): %s (Rimasti: %d/%d)", bet, def.NameIT, rem, maxUses)
+	if rarity >= model.RaritySuperRare {
+		title = fmt.Sprintf("JACKPOT! %s [%s] (Rimasti: %d/%d)", def.NameIT, rarity.String(), rem, maxUses)
 	}
 	state.AddNotification(model.Notification{
 		Title:    title,
@@ -1312,8 +1399,8 @@ func (s *System) SpinSlotMachine(state *model.GameState3D, slot *model.SlotMachi
 	spawnBurstParticles(state, slot.Pos.Add(model.Vec3{Y: 1.4}), rarity.Color(), 14, rng)
 }
 
-// ActivateIdol triggers a Parkour Idol shrine once, applying a random Buff (~60%)
-// or Debuff (~40%) to state.Player.IdolMod, recalculating stats safely, and queuing
+// ActivateIdol triggers a Parkour Idol shrine once, applying a random Buff (~58%)
+// or Debuff (~42%) to state.Player.IdolMod, recalculating stats safely, and queuing
 // jiggle impulse, particles, sound, and an Italian HUD toast.
 func (s *System) ActivateIdol(state *model.GameState3D, idol *model.ParkourIdol, rng *rand.Rand) {
 	if state == nil || idol == nil || idol.Used {
@@ -1496,3 +1583,28 @@ func spawnBurstParticles(state *model.GameState3D, origin model.Vec3, col color.
 		})
 	}
 }
+
+func spawnDustParticles(state *model.GameState3D, origin model.Vec3, col color.RGBA, count int, rng *rand.Rand) {
+	if state == nil || rng == nil {
+		return
+	}
+	for i := 0; i < count; i++ {
+		angle := rng.Float64() * 2.0 * math.Pi
+		speed := 0.8 + rng.Float64()*2.0
+		state.SpawnParticle(model.Particle3D{
+			Pos: origin,
+			Vel: model.Vec3{
+				X: math.Cos(angle) * speed,
+				Y: 0.7 + rng.Float64()*1.8,
+				Z: math.Sin(angle) * speed,
+			},
+			Size:     0.18 + rng.Float64()*0.14,
+			Color:    col,
+			Life:     0.55 + rng.Float64()*0.35,
+			MaxLife:  0.9,
+			Gravity:  4.5,
+			Additive: false,
+		})
+	}
+}
+

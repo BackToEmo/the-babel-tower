@@ -9,81 +9,103 @@ import (
 
 const (
 	// Grounded Archetype 1: EnemyCharger (Spintore / Ariete)
-	chargerPatrolSpeed   = 3.2
-	chargerDetectHoriz   = 10.5
-	chargerDetectVert    = 2.8
-	chargerTelegraphDur  = 0.45
-	chargerChargeSpeed   = 13.0
-	chargerChargeDur     = 0.62
-	chargerRecoverDur    = 0.65
-	chargerCooldown      = 1.25
-	chargerDownBias      = 4.0
+	chargerPatrolSpeed      = 2.9
+	chargerDetectHoriz      = 11.5
+	chargerDetectVert       = 2.8
+	chargerTelegraphEarly   = 0.85
+	chargerTelegraphLate    = 0.52
+	chargerChargeSpeedEarly = 10.5
+	chargerChargeSpeedLate  = 14.5
+	chargerChargeDur        = 0.68
+	chargerRecoverEarly     = 0.85
+	chargerRecoverLate      = 0.60
+	chargerCooldownEarly    = 1.80
+	chargerCooldownLate     = 1.15
+	chargerDownBias         = 4.0
 
 	// Grounded Archetype 2: EnemyCrusher (Martello / Frantumatore)
-	crusherPatrolSpeed   = 1.8
-	crusherDetectHoriz   = 7.8
-	crusherDetectVert    = 4.2
-	crusherTelegraphDur  = 0.60
-	crusherLeapUpVel     = 6.8
-	crusherLeapHorizSpd  = 5.8
-	crusherSlamMaxDur    = 0.70
-	crusherShockRadius   = 4.8
-	crusherShockVertHalf = 2.8
-	crusherRecoverDur    = 0.95
-	crusherCooldown      = 1.75
-	crusherDownBias      = 6.5
+	crusherPatrolSpeed    = 1.65
+	crusherDetectHoriz    = 8.2
+	crusherDetectVert     = 4.2
+	crusherTelegraphEarly = 1.05
+	crusherTelegraphLate  = 0.65
+	crusherLeapUpVel      = 6.8
+	crusherLeapHorizSpd   = 5.6
+	crusherSlamMaxDur     = 0.72
+	crusherShockRadius    = 4.8
+	crusherShockVertHalf  = 2.8
+	crusherRecoverEarly   = 1.15
+	crusherRecoverLate    = 0.85
+	crusherCooldownEarly  = 2.35
+	crusherCooldownLate   = 1.55
+	crusherDownBias       = 6.5
 
 	// Grounded Archetype 3: EnemyBulwark (Guardia Scudo / Bastione)
-	bulwarkPatrolSpeed   = 2.0
-	bulwarkTurnSpeed     = 2.6 // rad/s — deliberate so agile players can flank
-	bulwarkWatchRange    = 12.0
-	bulwarkDetectHoriz   = 6.8
-	bulwarkDetectVert    = 2.6
-	bulwarkTelegraphDur  = 0.50
-	bulwarkBashSpeed     = 9.8
-	bulwarkBashDur       = 0.45
-	bulwarkBashHitRadius = 2.35
-	bulwarkRecoverDur    = 0.80
-	bulwarkCooldown      = 1.50
-	bulwarkDownBias      = 4.5
+	bulwarkPatrolSpeed    = 1.85
+	bulwarkTurnSpeed      = 2.4 // rad/s — deliberate so agile players can flank
+	bulwarkWatchRange     = 13.0
+	bulwarkDetectHoriz    = 7.0
+	bulwarkDetectVert     = 2.6
+	bulwarkTelegraphEarly = 0.90
+	bulwarkTelegraphLate  = 0.55
+	bulwarkBashSpeedEarly = 8.0
+	bulwarkBashSpeedLate  = 11.0
+	bulwarkBashDur        = 0.48
+	bulwarkBashHitRadius  = 2.35
+	bulwarkRecoverEarly   = 1.00
+	bulwarkRecoverLate    = 0.72
+	bulwarkCooldownEarly  = 2.10
+	bulwarkCooldownLate   = 1.35
+	bulwarkDownBias       = 4.5
 
 	// Flying Archetype 4: EnemyWindImp (Soffiatore / Folletto del Vento)
-	windImpHoverSpeed   = 4.6
-	windImpSwoopRange   = 14.5
-	windImpAttackRange  = 9.5
-	windImpTelegraphDur = 0.55
-	windImpGustDur      = 0.45
-	windImpGustRange    = 8.5
-	windImpGustCosHalf  = 0.82 // ~35 deg half-angle cone
-	windImpRecoverDur   = 0.55
-	windImpCooldown     = 1.90
-	windImpDownBias     = 6.0
+	windImpHoverSpeed     = 4.2
+	windImpSwoopRange     = 16.0
+	windImpAttackRange    = 9.8
+	windImpTelegraphEarly = 0.95
+	windImpTelegraphLate  = 0.58
+	windImpGustDur        = 0.45
+	windImpGustRange      = 8.5
+	windImpGustCosHalf    = 0.82 // ~35 deg half-angle cone
+	windImpRecoverEarly   = 0.75
+	windImpRecoverLate    = 0.52
+	windImpCooldownEarly  = 2.50
+	windImpCooldownLate   = 1.65
+	windImpDownBias       = 6.0
 
 	// Flying Archetype 5: EnemyDrone (Balestriere Aereo / Drone)
-	droneStrafeSpeed   = 4.2
-	droneDetectRange   = 22.0
-	droneTelegraphDur  = 0.75
-	droneAimLockWindow = 0.20 // locks final 0.20s for fair dodging
-	droneAttackDur     = 0.18
-	droneRecoverDur    = 0.45
-	droneCooldown      = 1.75
-	droneProjSpeed     = 24.0
-	droneProjRadius    = 0.30
-	droneProjLife      = 3.0
-	droneProjDownBias  = 5.5
+	droneStrafeSpeed    = 3.8
+	droneDetectRange    = 26.0
+	droneTelegraphEarly = 1.10
+	droneTelegraphLate  = 0.68
+	droneAimLockWindow  = 0.28 // locks final 0.28s for crisp, fair dodging
+	droneAttackDur      = 0.20
+	droneRecoverEarly   = 0.65
+	droneRecoverLate    = 0.45
+	droneCooldownEarly  = 2.40
+	droneCooldownLate   = 1.55
+	droneProjSpeedEarly = 13.5 // m/s on Floor 1 (calm, dodgeable)
+	droneProjSpeedLate  = 22.5 // m/s on Floor 100 (intense late-tower threat)
+	droneProjRadius     = 0.30
+	droneProjLife       = 4.2 // comfortably spans the 48m × 48m shaft
+	droneProjDownBias   = 5.5
 
 	// Flying Archetype 6: EnemyWraith (Vortice / Spettro)
-	wraithDriftSpeed    = 4.5
-	wraithDetectRange   = 16.0
-	wraithTriggerRange  = 8.0
-	wraithLeashRadius   = 12.0
-	wraithTelegraphDur  = 0.70
-	wraithVortexDur     = 1.50
-	wraithVortexRadius  = 6.8
-	wraithVortexPullAcc = 22.0 // m/s^2 downward gravity pull
-	wraithRecoverDur    = 0.65
-	wraithCooldown      = 2.20
-	wraithDownBias      = 5.5
+	wraithDriftSpeed       = 4.1
+	wraithDetectRange      = 17.5
+	wraithTriggerRange     = 8.2
+	wraithLeashRadius      = 15.0
+	wraithTelegraphEarly   = 1.05
+	wraithTelegraphLate    = 0.64
+	wraithVortexDur        = 1.50
+	wraithVortexRadius     = 6.8
+	wraithVortexPullEarly  = 15.0 // m/s^2 downward gravity pull on Floor 1
+	wraithVortexPullLate   = 23.5 // m/s^2 downward gravity pull on Floor 100
+	wraithRecoverEarly     = 0.85
+	wraithRecoverLate      = 0.60
+	wraithCooldownEarly    = 2.80
+	wraithCooldownLate     = 1.95
+	wraithDownBias         = 5.5
 )
 
 // enemyRuntime stores transient per-enemy AI bookkeeping that does not need to live in model.Enemy3D.
@@ -151,10 +173,7 @@ func (s *System) Update(state *model.GameState3D, dt float64) {
 		s.lastFloor = room.Floor
 	}
 
-	halfW := room.HalfWidth
-	if halfW <= 0 {
-		halfW = model.RoomHalfWidth
-	}
+	halfW := effectiveRoomHalfWidth(room)
 	roomH := room.Height
 	if roomH <= 0 {
 		roomH = model.RoomHeight
@@ -206,7 +225,7 @@ func (s *System) Update(state *model.GameState3D, dt float64) {
 			if e.StunTimer <= 0 {
 				e.StunTimer = 0
 				e.State = model.EnemyPatrol
-				e.CooldownTimer = math.Max(e.CooldownTimer, 0.55)
+				e.CooldownTimer = math.Max(e.CooldownTimer, 0.70)
 			}
 		} else {
 			switch e.Type {
@@ -267,8 +286,8 @@ func (s *System) stepGroundedPhysics(state *model.GameState3D, room *model.Floor
 	hitShaft := clampInsideShaft(&e.Pos, &e.Vel, e.Radius, halfW)
 	if hitShaft && e.State == model.EnemyAttack && e.Type == model.EnemyCharger {
 		e.State = model.EnemyRecover
-		e.StateTimer = chargerRecoverDur
-		e.CooldownTimer = chargerCooldown
+		e.StateTimer = scaleByFloor(chargerRecoverEarly, chargerRecoverLate, room.Floor)
+		e.CooldownTimer = scaleByFloor(chargerCooldownEarly, chargerCooldownLate, room.Floor)
 		e.Jiggle.AddImpulse(model.Vec3{Y: -4.5})
 	}
 	if e.Pos.Y > roomH-e.Height {
@@ -458,20 +477,23 @@ func patrolOnPlatform(room *model.FloorRoom3D, e *model.Enemy3D, rt *enemyRuntim
 
 func (s *System) updateCharger(state *model.GameState3D, e *model.Enemy3D, rt *enemyRuntime, dt float64) {
 	room := state.Room
+	floor := room.Floor
 	player := &state.Player
 	toPlayer := player.Pos.Sub(e.Pos)
 	horizDist := toPlayer.HorizontalLen()
 	vertDist := math.Abs(toPlayer.Y)
+	moveScale := enemyMoveScale(floor)
 
 	switch e.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
 		e.State = model.EnemyPatrol
-		patrolOnPlatform(room, e, rt, chargerPatrolSpeed, dt)
+		patrolOnPlatform(room, e, rt, chargerPatrolSpeed*moveScale, dt)
 
 		if player.Alive && e.CooldownTimer <= 0 && horizDist <= chargerDetectHoriz && vertDist <= chargerDetectVert {
+			telegraphDur := scaleByFloor(chargerTelegraphEarly, chargerTelegraphLate, floor)
 			e.State = model.EnemyTelegraph
-			e.StateTimer = chargerTelegraphDur
-			e.TelegraphTime = chargerTelegraphDur
+			e.StateTimer = telegraphDur
+			e.TelegraphTime = telegraphDur
 			e.TargetPos = player.Pos
 			rt.attackDir = toPlayer.Horizontal().Normalize()
 			if rt.attackDir.ApproxZero() {
@@ -487,10 +509,10 @@ func (s *System) updateCharger(state *model.GameState3D, e *model.Enemy3D, rt *e
 		}
 
 	case model.EnemyTelegraph:
-		// Brake while telegraphing and keep aiming until right before launch.
+		// Brake while telegraphing and lock aim before launch so the charge is clearly readable.
 		e.Vel.X *= math.Exp(-14.0 * dt)
 		e.Vel.Z *= math.Exp(-14.0 * dt)
-		if e.StateTimer > 0.12 && player.Alive {
+		if e.StateTimer > 0.22 && player.Alive {
 			dir := player.Pos.Sub(e.Pos).Horizontal()
 			if dir.LenSq() > 0.04 {
 				rt.attackDir = dir.Normalize()
@@ -507,18 +529,20 @@ func (s *System) updateCharger(state *model.GameState3D, e *model.Enemy3D, rt *e
 		}
 
 	case model.EnemyAttack:
-		// Charge horizontally at high speed to shove the player off toward lava.
-		e.Vel.X = rt.attackDir.X * chargerChargeSpeed
-		e.Vel.Z = rt.attackDir.Z * chargerChargeSpeed
+		// Charge horizontally to shove the player off toward lava.
+		chargeSpeed := scaleByFloor(chargerChargeSpeedEarly, chargerChargeSpeedLate, floor)
+		e.Vel.X = rt.attackDir.X * chargeSpeed
+		e.Vel.Z = rt.attackDir.Z * chargeSpeed
 		e.Yaw = yawToward(e.Pos, e.Pos.Add(rt.attackDir))
 
 		if !rt.hitApplied && player.Alive && e.Bounds().Expand(0.25).Intersects(player.Bounds()) {
 			rt.hitApplied = true
-			applyPlayerHit(state, e.Damage, rt.attackDir, e.KnockbackPow, chargerDownBias, e.Pos, e.Type.NameIT())
+			downBias := chargerDownBias * downBiasFloorScale(floor)
+			applyPlayerHit(state, e.Damage, rt.attackDir, e.KnockbackPow, downBias, e.Pos, e.Type.NameIT())
 			e.Jiggle.AddImpulse(rt.attackDir.Neg().Scale(5.5))
 			e.State = model.EnemyRecover
-			e.StateTimer = chargerRecoverDur
-			e.CooldownTimer = chargerCooldown
+			e.StateTimer = scaleByFloor(chargerRecoverEarly, chargerRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(chargerCooldownEarly, chargerCooldownLate, floor)
 			e.Vel.X *= 0.25
 			e.Vel.Z *= 0.25
 			return
@@ -527,8 +551,8 @@ func (s *System) updateCharger(state *model.GameState3D, e *model.Enemy3D, rt *e
 		e.StateTimer -= dt
 		if e.StateTimer <= 0 {
 			e.State = model.EnemyRecover
-			e.StateTimer = chargerRecoverDur
-			e.CooldownTimer = chargerCooldown
+			e.StateTimer = scaleByFloor(chargerRecoverEarly, chargerRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(chargerCooldownEarly, chargerCooldownLate, floor)
 		}
 
 	case model.EnemyRecover:
@@ -545,20 +569,23 @@ func (s *System) updateCharger(state *model.GameState3D, e *model.Enemy3D, rt *e
 
 func (s *System) updateCrusher(state *model.GameState3D, e *model.Enemy3D, rt *enemyRuntime, dt float64) {
 	room := state.Room
+	floor := room.Floor
 	player := &state.Player
 	toPlayer := player.Pos.Sub(e.Pos)
 	horizDist := toPlayer.HorizontalLen()
 	vertDist := math.Abs(toPlayer.Y)
+	moveScale := enemyMoveScale(floor)
 
 	switch e.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
 		e.State = model.EnemyPatrol
-		patrolOnPlatform(room, e, rt, crusherPatrolSpeed, dt)
+		patrolOnPlatform(room, e, rt, crusherPatrolSpeed*moveScale, dt)
 
 		if player.Alive && e.CooldownTimer <= 0 && horizDist <= crusherDetectHoriz && vertDist <= crusherDetectVert {
+			telegraphDur := scaleByFloor(crusherTelegraphEarly, crusherTelegraphLate, floor)
 			e.State = model.EnemyTelegraph
-			e.StateTimer = crusherTelegraphDur
-			e.TelegraphTime = crusherTelegraphDur
+			e.StateTimer = telegraphDur
+			e.TelegraphTime = telegraphDur
 			e.TargetPos = player.Pos
 			rt.didLeap = false
 			rt.slammed = false
@@ -575,7 +602,7 @@ func (s *System) updateCrusher(state *model.GameState3D, e *model.Enemy3D, rt *e
 	case model.EnemyTelegraph:
 		e.Vel.X *= math.Exp(-12.0 * dt)
 		e.Vel.Z *= math.Exp(-12.0 * dt)
-		if player.Alive {
+		if player.Alive && e.StateTimer > 0.22 {
 			e.Yaw = yawToward(e.Pos, player.Pos)
 			dir := player.Pos.Sub(e.Pos).Horizontal()
 			if dir.LenSq() > 0.04 {
@@ -588,8 +615,8 @@ func (s *System) updateCrusher(state *model.GameState3D, e *model.Enemy3D, rt *e
 			e.StateTimer = crusherSlamMaxDur
 			rt.didLeap = true
 			e.Vel.Y = crusherLeapUpVel
-			e.Vel.X = rt.attackDir.X * crusherLeapHorizSpd
-			e.Vel.Z = rt.attackDir.Z * crusherLeapHorizSpd
+			e.Vel.X = rt.attackDir.X * crusherLeapHorizSpd * moveScale
+			e.Vel.Z = rt.attackDir.Z * crusherLeapHorizSpd * moveScale
 			e.Jiggle.AddImpulse(model.Vec3{Y: 5.5})
 		}
 
@@ -618,13 +645,14 @@ func (s *System) updateCrusher(state *model.GameState3D, e *model.Enemy3D, rt *e
 					if pushDir.ApproxZero() {
 						pushDir = rt.attackDir
 					}
-					applyPlayerHit(state, e.Damage, pushDir, e.KnockbackPow, crusherDownBias, e.Pos, e.Type.NameIT())
+					downBias := crusherDownBias * downBiasFloorScale(floor)
+					applyPlayerHit(state, e.Damage, pushDir, e.KnockbackPow, downBias, e.Pos, e.Type.NameIT())
 				}
 			}
 
 			e.State = model.EnemyRecover
-			e.StateTimer = crusherRecoverDur
-			e.CooldownTimer = crusherCooldown
+			e.StateTimer = scaleByFloor(crusherRecoverEarly, crusherRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(crusherCooldownEarly, crusherCooldownLate, floor)
 		}
 
 	case model.EnemyRecover:
@@ -641,10 +669,12 @@ func (s *System) updateCrusher(state *model.GameState3D, e *model.Enemy3D, rt *e
 
 func (s *System) updateBulwark(state *model.GameState3D, e *model.Enemy3D, rt *enemyRuntime, dt float64) {
 	room := state.Room
+	floor := room.Floor
 	player := &state.Player
 	toPlayer := player.Pos.Sub(e.Pos)
 	horizDist := toPlayer.HorizontalLen()
 	vertDist := math.Abs(toPlayer.Y)
+	moveScale := enemyMoveScale(floor)
 
 	switch e.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
@@ -659,31 +689,32 @@ func (s *System) updateBulwark(state *model.GameState3D, e *model.Enemy3D, rt *e
 			fwd := model.ForwardFromYaw(e.Yaw)
 			probe := e.Pos.Add(fwd.Scale(e.Radius + 0.5))
 			if plat == nil || isPointOverPlatform(plat, probe.X, probe.Z, e.Radius*0.35) {
-				e.Vel.X = model.LerpFloat(e.Vel.X, fwd.X*bulwarkPatrolSpeed, math.Min(1.0, 6.0*dt))
-				e.Vel.Z = model.LerpFloat(e.Vel.Z, fwd.Z*bulwarkPatrolSpeed, math.Min(1.0, 6.0*dt))
+				e.Vel.X = model.LerpFloat(e.Vel.X, fwd.X*bulwarkPatrolSpeed*moveScale, math.Min(1.0, 6.0*dt))
+				e.Vel.Z = model.LerpFloat(e.Vel.Z, fwd.Z*bulwarkPatrolSpeed*moveScale, math.Min(1.0, 6.0*dt))
 			} else {
 				e.Vel.X *= math.Exp(-10.0 * dt)
 				e.Vel.Z *= math.Exp(-10.0 * dt)
 			}
 
 			if e.CooldownTimer <= 0 && horizDist <= bulwarkDetectHoriz && vertDist <= bulwarkDetectVert {
+				telegraphDur := scaleByFloor(bulwarkTelegraphEarly, bulwarkTelegraphLate, floor)
 				e.State = model.EnemyTelegraph
-				e.StateTimer = bulwarkTelegraphDur
-				e.TelegraphTime = bulwarkTelegraphDur
+				e.StateTimer = telegraphDur
+				e.TelegraphTime = telegraphDur
 				rt.attackDir = model.ForwardFromYaw(e.Yaw)
 				rt.hitApplied = false
 				e.Jiggle.AddImpulse(rt.attackDir.Neg().Scale(4.0))
 				state.QueueSoundAt(model.SoundEnemyTelegraph, e.Pos, 0.85, 0.72)
 			}
 		} else {
-			patrolOnPlatform(room, e, rt, bulwarkPatrolSpeed, dt)
+			patrolOnPlatform(room, e, rt, bulwarkPatrolSpeed*moveScale, dt)
 		}
 
 	case model.EnemyTelegraph:
 		e.Vel.X *= math.Exp(-12.0 * dt)
 		e.Vel.Z *= math.Exp(-12.0 * dt)
-		if player.Alive {
-			e.Yaw = turnYawToward(e.Yaw, yawToward(e.Pos, player.Pos), bulwarkTurnSpeed*1.2*dt)
+		if player.Alive && e.StateTimer > 0.22 {
+			e.Yaw = turnYawToward(e.Yaw, yawToward(e.Pos, player.Pos), bulwarkTurnSpeed*1.15*dt)
 			rt.attackDir = model.ForwardFromYaw(e.Yaw)
 		}
 		e.StateTimer -= dt
@@ -695,19 +726,21 @@ func (s *System) updateBulwark(state *model.GameState3D, e *model.Enemy3D, rt *e
 		}
 
 	case model.EnemyAttack:
-		e.Vel.X = rt.attackDir.X * bulwarkBashSpeed
-		e.Vel.Z = rt.attackDir.Z * bulwarkBashSpeed
+		bashSpeed := scaleByFloor(bulwarkBashSpeedEarly, bulwarkBashSpeedLate, floor)
+		e.Vel.X = rt.attackDir.X * bashSpeed
+		e.Vel.Z = rt.attackDir.Z * bashSpeed
 
 		if !rt.hitApplied && player.Alive {
 			delta := player.Pos.Sub(e.Pos)
 			if delta.HorizontalLen() <= bulwarkBashHitRadius+player.Radius && math.Abs(delta.Y) <= e.Height+0.5 {
 				rt.hitApplied = true
-				applyPlayerHit(state, e.Damage, rt.attackDir, e.KnockbackPow, bulwarkDownBias, e.Pos, e.Type.NameIT())
+				downBias := bulwarkDownBias * downBiasFloorScale(floor)
+				applyPlayerHit(state, e.Damage, rt.attackDir, e.KnockbackPow, downBias, e.Pos, e.Type.NameIT())
 				e.Jiggle.AddImpulse(rt.attackDir.Neg().Scale(4.5))
 				spawnBurstParticles(state, e.Pos.Add(rt.attackDir.Scale(e.Radius)).Add(model.Vec3{Y: 1.0}), 10, color.RGBA{R: 120, G: 215, B: 255, A: 255}, 5.5)
 				e.State = model.EnemyRecover
-				e.StateTimer = bulwarkRecoverDur
-				e.CooldownTimer = bulwarkCooldown
+				e.StateTimer = scaleByFloor(bulwarkRecoverEarly, bulwarkRecoverLate, floor)
+				e.CooldownTimer = scaleByFloor(bulwarkCooldownEarly, bulwarkCooldownLate, floor)
 				return
 			}
 		}
@@ -715,8 +748,8 @@ func (s *System) updateBulwark(state *model.GameState3D, e *model.Enemy3D, rt *e
 		e.StateTimer -= dt
 		if e.StateTimer <= 0 {
 			e.State = model.EnemyRecover
-			e.StateTimer = bulwarkRecoverDur
-			e.CooldownTimer = bulwarkCooldown
+			e.StateTimer = scaleByFloor(bulwarkRecoverEarly, bulwarkRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(bulwarkCooldownEarly, bulwarkCooldownLate, floor)
 		}
 
 	case model.EnemyRecover:
@@ -732,9 +765,11 @@ func (s *System) updateBulwark(state *model.GameState3D, e *model.Enemy3D, rt *e
 // ============================================================================
 
 func (s *System) updateWindImp(state *model.GameState3D, e *model.Enemy3D, rt *enemyRuntime, dt float64) {
+	floor := state.Room.Floor
 	player := &state.Player
 	toPlayer := player.Pos.Add(model.Vec3{Y: 0.9}).Sub(e.Pos)
 	dist := toPlayer.Len()
+	hoverSpeed := windImpHoverSpeed * enemyMoveScale(floor)
 
 	switch e.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
@@ -754,13 +789,14 @@ func (s *System) updateWindImp(state *model.GameState3D, e *model.Enemy3D, rt *e
 			})
 			steer := desired.Sub(e.Pos)
 			if steer.Len() > 0.25 {
-				e.Vel = e.Vel.Add(steer.Normalize().Scale(windImpHoverSpeed * 3.2 * dt))
+				e.Vel = e.Vel.Add(steer.Normalize().Scale(hoverSpeed * 3.2 * dt))
 			}
 
 			if e.CooldownTimer <= 0 && dist <= windImpAttackRange {
+				telegraphDur := scaleByFloor(windImpTelegraphEarly, windImpTelegraphLate, floor)
 				e.State = model.EnemyTelegraph
-				e.StateTimer = windImpTelegraphDur
-				e.TelegraphTime = windImpTelegraphDur
+				e.StateTimer = telegraphDur
+				e.TelegraphTime = telegraphDur
 				e.TargetPos = player.Pos.Add(model.Vec3{Y: 0.9})
 				rt.attackDir = e.TargetPos.Sub(e.Pos).Normalize()
 				rt.hitApplied = false
@@ -777,13 +813,13 @@ func (s *System) updateWindImp(state *model.GameState3D, e *model.Enemy3D, rt *e
 			})
 			steer := desired.Sub(e.Pos)
 			if steer.Len() > 0.15 {
-				e.Vel = e.Vel.Add(steer.Normalize().Scale(windImpHoverSpeed * 2.5 * dt))
+				e.Vel = e.Vel.Add(steer.Normalize().Scale(hoverSpeed * 2.5 * dt))
 				e.Yaw = yawToward(e.Pos, desired)
 			}
 		}
 
 	case model.EnemyTelegraph:
-		if player.Alive {
+		if player.Alive && e.StateTimer > 0.24 {
 			e.TargetPos = player.Pos.Add(model.Vec3{Y: 0.9})
 			dir := e.TargetPos.Sub(e.Pos)
 			if !dir.ApproxZero() {
@@ -822,7 +858,7 @@ func (s *System) updateWindImp(state *model.GameState3D, e *model.Enemy3D, rt *e
 			if d > 0.01 && d <= windImpGustRange && toP.Normalize().Dot(gustDir) >= windImpGustCosHalf {
 				rt.hitApplied = true
 				kb := e.KnockbackPow
-				down := windImpDownBias
+				down := windImpDownBias * downBiasFloorScale(floor)
 				if player.ParachuteOpen {
 					// Parachute dampens Wind Imp gusts by 60% as designed.
 					kb *= 0.40
@@ -835,8 +871,8 @@ func (s *System) updateWindImp(state *model.GameState3D, e *model.Enemy3D, rt *e
 		e.StateTimer -= dt
 		if e.StateTimer <= 0 {
 			e.State = model.EnemyRecover
-			e.StateTimer = windImpRecoverDur
-			e.CooldownTimer = windImpCooldown
+			e.StateTimer = scaleByFloor(windImpRecoverEarly, windImpRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(windImpCooldownEarly, windImpCooldownLate, floor)
 		}
 
 	case model.EnemyRecover:
@@ -852,9 +888,11 @@ func (s *System) updateWindImp(state *model.GameState3D, e *model.Enemy3D, rt *e
 // ============================================================================
 
 func (s *System) updateDrone(state *model.GameState3D, e *model.Enemy3D, rt *enemyRuntime, dt float64) {
+	floor := state.Room.Floor
 	player := &state.Player
 	toPlayer := player.Pos.Add(model.Vec3{Y: 1.0}).Sub(e.Pos)
 	dist := toPlayer.Len()
+	strafeSpeed := droneStrafeSpeed * enemyMoveScale(floor)
 
 	switch e.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
@@ -867,16 +905,17 @@ func (s *System) updateDrone(state *model.GameState3D, e *model.Enemy3D, rt *ene
 		})
 		steer := desired.Sub(e.Pos)
 		if steer.Len() > 0.15 {
-			e.Vel = e.Vel.Add(steer.Normalize().Scale(droneStrafeSpeed * 2.6 * dt))
+			e.Vel = e.Vel.Add(steer.Normalize().Scale(strafeSpeed * 2.6 * dt))
 		}
 		if player.Alive {
 			e.Yaw = yawToward(e.Pos, player.Pos)
 		}
 
 		if player.Alive && e.CooldownTimer <= 0 && dist <= droneDetectRange {
+			telegraphDur := scaleByFloor(droneTelegraphEarly, droneTelegraphLate, floor)
 			e.State = model.EnemyTelegraph
-			e.StateTimer = droneTelegraphDur
-			e.TelegraphTime = droneTelegraphDur
+			e.StateTimer = telegraphDur
+			e.TelegraphTime = telegraphDur
 			e.TargetPos = player.Pos.Add(model.Vec3{Y: 1.0})
 			rt.firedShot = false
 			e.Jiggle.AddImpulse(model.Vec3{Y: 2.8})
@@ -886,7 +925,7 @@ func (s *System) updateDrone(state *model.GameState3D, e *model.Enemy3D, rt *ene
 	case model.EnemyTelegraph:
 		// Strafe laterally while tracking; lock aim during the final droneAimLockWindow seconds.
 		right := model.RightFromYaw(e.Yaw)
-		e.Vel = e.Vel.Add(right.Scale(rt.strafeSign * droneStrafeSpeed * 2.2 * dt))
+		e.Vel = e.Vel.Add(right.Scale(rt.strafeSign * strafeSpeed * 2.2 * dt))
 
 		if e.StateTimer > droneAimLockWindow && player.Alive {
 			e.TargetPos = player.Pos.Add(model.Vec3{Y: 1.0})
@@ -920,15 +959,17 @@ func (s *System) updateDrone(state *model.GameState3D, e *model.Enemy3D, rt *ene
 			if dir.ApproxZero() {
 				dir = model.ForwardFromYaw(e.Yaw)
 			}
+			projSpeed := scaleByFloor(droneProjSpeedEarly, droneProjSpeedLate, floor)
+			downBias := droneProjDownBias * downBiasFloorScale(floor)
 			spawnEnemyProjectile(
 				state,
 				e.ID,
 				muzzle.Add(dir.Scale(e.Radius+0.25)),
-				dir.Scale(droneProjSpeed),
+				dir.Scale(projSpeed),
 				droneProjRadius,
 				e.Damage,
 				e.KnockbackPow,
-				droneProjDownBias,
+				downBias,
 				droneProjLife,
 				color.RGBA{R: 255, G: 78, B: 52, A: 255},
 			)
@@ -939,8 +980,8 @@ func (s *System) updateDrone(state *model.GameState3D, e *model.Enemy3D, rt *ene
 		e.StateTimer -= dt
 		if e.StateTimer <= 0 {
 			e.State = model.EnemyRecover
-			e.StateTimer = droneRecoverDur
-			e.CooldownTimer = droneCooldown
+			e.StateTimer = scaleByFloor(droneRecoverEarly, droneRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(droneCooldownEarly, droneCooldownLate, floor)
 			rt.strafeSign = -rt.strafeSign
 		}
 
@@ -957,9 +998,11 @@ func (s *System) updateDrone(state *model.GameState3D, e *model.Enemy3D, rt *ene
 // ============================================================================
 
 func (s *System) updateWraith(state *model.GameState3D, e *model.Enemy3D, rt *enemyRuntime, dt float64) {
+	floor := state.Room.Floor
 	player := &state.Player
 	toPlayer := player.Pos.Add(model.Vec3{Y: 1.0}).Sub(e.Pos)
 	dist := toPlayer.Len()
+	driftSpeed := wraithDriftSpeed * enemyMoveScale(floor)
 
 	switch e.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
@@ -975,13 +1018,14 @@ func (s *System) updateWraith(state *model.GameState3D, e *model.Enemy3D, rt *en
 			}
 			steer := desired.Sub(e.Pos)
 			if steer.Len() > 0.2 {
-				e.Vel = e.Vel.Add(steer.Normalize().Scale(wraithDriftSpeed * 2.8 * dt))
+				e.Vel = e.Vel.Add(steer.Normalize().Scale(driftSpeed * 2.8 * dt))
 			}
 
 			if e.CooldownTimer <= 0 && dist <= wraithTriggerRange {
+				telegraphDur := scaleByFloor(wraithTelegraphEarly, wraithTelegraphLate, floor)
 				e.State = model.EnemyTelegraph
-				e.StateTimer = wraithTelegraphDur
-				e.TelegraphTime = wraithTelegraphDur
+				e.StateTimer = telegraphDur
+				e.TelegraphTime = telegraphDur
 				rt.hitApplied = false
 				e.Jiggle.AddImpulse(model.Vec3{Y: -4.5})
 				state.QueueSoundAt(model.SoundEnemyTelegraph, e.Pos, 0.9, 0.65)
@@ -996,7 +1040,7 @@ func (s *System) updateWraith(state *model.GameState3D, e *model.Enemy3D, rt *en
 			})
 			steer := desired.Sub(e.Pos)
 			if steer.Len() > 0.15 {
-				e.Vel = e.Vel.Add(steer.Normalize().Scale(wraithDriftSpeed * 2.0 * dt))
+				e.Vel = e.Vel.Add(steer.Normalize().Scale(driftSpeed * 2.0 * dt))
 				e.Yaw = yawToward(e.Pos, desired)
 			}
 		}
@@ -1035,9 +1079,10 @@ func (s *System) updateWraith(state *model.GameState3D, e *model.Enemy3D, rt *en
 			if delta.Len() <= wraithVortexRadius {
 				kbResist := model.Clamp(player.Stats.KnockbackResist, 0, model.MaxKnockbackResist)
 				pullScale := 1.0 - kbResist
+				vortexPull := scaleByFloor(wraithVortexPullEarly, wraithVortexPullLate, floor)
 
 				// Continuous downward gravity vortex pull (-Y toward lava) & inward drag.
-				player.Vel.Y -= wraithVortexPullAcc * pullScale * dt
+				player.Vel.Y -= vortexPull * pullScale * dt
 				if player.Vel.Y < -model.MaxFallSpeed {
 					player.Vel.Y = -model.MaxFallSpeed
 				}
@@ -1048,7 +1093,8 @@ func (s *System) updateWraith(state *model.GameState3D, e *model.Enemy3D, rt *en
 				// Apply one initial gravity-pulse hit (respects i-frames & Aegis shield).
 				if !rt.hitApplied {
 					rt.hitApplied = true
-					applyPlayerHit(state, e.Damage, delta.Horizontal(), e.KnockbackPow, wraithDownBias, e.Pos, e.Type.NameIT())
+					downBias := wraithDownBias * downBiasFloorScale(floor)
+					applyPlayerHit(state, e.Damage, delta.Horizontal(), e.KnockbackPow, downBias, e.Pos, e.Type.NameIT())
 				}
 			}
 		}
@@ -1056,8 +1102,8 @@ func (s *System) updateWraith(state *model.GameState3D, e *model.Enemy3D, rt *en
 		e.StateTimer -= dt
 		if e.StateTimer <= 0 {
 			e.State = model.EnemyRecover
-			e.StateTimer = wraithRecoverDur
-			e.CooldownTimer = wraithCooldown
+			e.StateTimer = scaleByFloor(wraithRecoverEarly, wraithRecoverLate, floor)
+			e.CooldownTimer = scaleByFloor(wraithCooldownEarly, wraithCooldownLate, floor)
 		}
 
 	case model.EnemyRecover:

@@ -81,6 +81,9 @@ func (e *Engine) Step(state *model.GameState3D, input model.InputState3D, items 
 	// 2. Player 3D parkour movement, abilities, and collision resolution.
 	e.updatePlayerMovement(state, input, carriedDelta, carriedVel, dt)
 
+	// 2b. Dynamic 3D obstacles (Pendulum, Sweeper, LaserGate, Updraft, Bumper).
+	e.updateObstacles(state, dt)
+
 	// 3. Weapons & Combat (melee arc sweep, ranged projectiles, lava ring-out bonus).
 	e.updateCombat(state, input, items, rng, dt)
 
@@ -166,7 +169,7 @@ func (e *Engine) updateLavaAndSurvival(state *model.GameState3D, dt float64) {
 	} else if e.lavaFreezeTimer <= 0 {
 		baseSpd := room.LavaSpeed
 		if baseSpd <= 0 {
-			baseSpd = model.BaseLavaSpeed + float64(maxInt(0, room.Floor-1))*model.LavaFloorScale
+			baseSpd = model.LavaSpeedForFloor(room.Floor)
 			if room.IsBossFloor {
 				baseSpd *= model.BossLavaSpeedMult
 			}
@@ -181,10 +184,10 @@ func (e *Engine) updateLavaAndSurvival(state *model.GameState3D, dt float64) {
 
 		effSpd := baseSpd * slowMult
 
-		// Dynamic rubber-band catch-up if player climbs far ahead of lava.
+		// Gentle dynamic rubber-band catch-up if player climbs far ahead of lava.
 		gap := p.Pos.Y - room.LavaY
-		if gap > 26.0 {
-			catchup := 1.0 + model.Clamp((gap-26.0)/20.0, 0.0, 1.0)*0.45
+		if gap > model.LavaRubberBandDist {
+			catchup := 1.0 + model.Clamp((gap-model.LavaRubberBandDist)/24.0, 0.0, 1.0)*(model.LavaRubberBandMult-1.0)
 			effSpd *= catchup
 		}
 

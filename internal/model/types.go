@@ -229,12 +229,25 @@ const (
 	PhaseVictory
 )
 
+// MenuScreen identifies the active sub-screen on the modern Home Page and Pause menus.
+type MenuScreen int
+
+const (
+	MenuMain MenuScreen = iota
+	MenuControls
+	MenuCompendium
+)
+
 // InputState3D captures per-tick 3D FPS/TPS keyboard and mouse inputs in a platform-neutral struct.
 type InputState3D struct {
 	MoveForward         float64 // -1 (S) .. +1 (W)
 	MoveRight           float64 // -1 (A) .. +1 (D)
 	LookDeltaX          float64 // yaw delta (radians)
 	LookDeltaY          float64 // pitch delta (radians)
+	MouseX              float64 // cursor X in logical screen coordinates
+	MouseY              float64 // cursor Y in logical screen coordinates
+	MouseLeftPressed    bool    // edge-triggered left click for menu UI
+	MouseLeftHeld       bool    // held left click for menu UI
 	JumpPressed         bool    // edge-triggered Space
 	JumpHeld            bool    // held Space (parachute / jetpack)
 	SprintHeld          bool    // Shift

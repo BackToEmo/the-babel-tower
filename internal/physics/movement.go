@@ -414,8 +414,8 @@ func (e *Engine) updateGroundAndAir(state *model.GameState3D, input model.InputS
 			p.Crouching = true
 			p.SlideTimer = model.SlideDuration
 			slideDir := horizVel.Normalize()
-			burst := math.Max(horizSpeed+2.8, model.SlideInitialSpeed*p.Stats.MoveSpeedMult)
-			maxSlide := 18.5 * p.Stats.MoveSpeedMult
+			burst := math.Max(horizSpeed+2.4, model.SlideInitialSpeed*p.Stats.MoveSpeedMult)
+			maxSlide := 16.5 * p.Stats.MoveSpeedMult
 			if burst > maxSlide {
 				burst = maxSlide
 			}

@@ -274,3 +274,150 @@ func TestGameState3DHelpers(t *testing.T) {
 		t.Fatalf("QueueSoundAt failed: %+v", g.SoundQueue)
 	}
 }
+
+func TestV2PacingAndEconomyConstants(t *testing.T) {
+	if RoomHalfWidth != 24.0 || RoomWidth != 48.0 {
+		t.Fatalf("shaft width = %.1f (half %.1f), want 48.0 (half 24.0)", RoomWidth, RoomHalfWidth)
+	}
+	if Gravity != 20.0 || WalkSpeed != 6.4 || SprintSpeed != 9.2 || JumpVel != 10.6 {
+		t.Fatalf("unexpected v2 movement constants: G=%.2f Walk=%.2f Sprint=%.2f Jump=%.2f",
+			Gravity, WalkSpeed, SprintSpeed, JumpVel)
+	}
+	if SafeVerticalStep != 2.30 {
+		t.Fatalf("SafeVerticalStep = %.2f, want 2.30", SafeVerticalStep)
+	}
+	if SlideInitialSpeed != 12.2 || WallRunSpeed != 9.0 || WallJumpUpVel != 10.4 || WallJumpOutVel != 8.4 {
+		t.Fatalf("unexpected v2 parkour constants")
+	}
+	if WallClimbSpeed != 5.6 || WallClimbMaxTime != 1.0 || MouseSensitivity != 0.0020 {
+		t.Fatalf("unexpected v2 wall-climb/mouse constants")
+	}
+
+	if LavaGraceEarly != 12.0 || LavaGraceMid != 8.5 || LavaGraceLate != 5.5 {
+		t.Fatalf("unexpected lava grace constants: %.1f / %.1f / %.1f", LavaGraceEarly, LavaGraceMid, LavaGraceLate)
+	}
+	if LavaBaseSpeed != 0.55 || LavaMaxSpeed != 2.25 || LavaRubberBandDist != 34.0 || LavaRubberBandMult != 1.25 {
+		t.Fatalf("unexpected lava speed/rubber-band constants")
+	}
+	if LavaGraceForFloor(1) != LavaGraceEarly || LavaGraceForFloor(20) != LavaGraceEarly ||
+		LavaGraceForFloor(21) != LavaGraceMid || LavaGraceForFloor(60) != LavaGraceMid ||
+		LavaGraceForFloor(61) != LavaGraceLate || LavaGraceForFloor(100) != LavaGraceLate {
+		t.Fatalf("LavaGraceForFloor mismatch")
+	}
+	if !almostEqual(LavaSpeedForFloor(1), LavaBaseSpeed, 1e-9) ||
+		!almostEqual(LavaSpeedForFloor(TotalFloors), LavaMaxSpeed, 1e-9) ||
+		!(LavaSpeedForFloor(50) > LavaBaseSpeed && LavaSpeedForFloor(50) < LavaMaxSpeed) {
+		t.Fatalf("LavaSpeedForFloor scaling mismatch")
+	}
+
+	if ChestsPerFloor != 2 || SlotsPerFloor != 1 || IdolsPerFloor != 1 || SlotMaxUses != 3 {
+		t.Fatalf("unexpected economy constants: chests=%d slots=%d idols=%d maxUses=%d",
+			ChestsPerFloor, SlotsPerFloor, IdolsPerFloor, SlotMaxUses)
+	}
+}
+
+func TestSlotMachineUsesAndExhaustion(t *testing.T) {
+	// Zero MaxUses defaults to SlotMaxUses (3).
+	sm := SlotMachine{ID: 1}
+	if sm.UsesRemaining() != SlotMaxUses || sm.Exhausted() {
+		t.Fatalf("fresh slot: remaining=%d exhausted=%v, want %d/false", sm.UsesRemaining(), sm.Exhausted(), SlotMaxUses)
+	}
+
+	sm.Uses = 1
+	sm.LastWon = false
+	sm.LastOutcomeText = "Nessuna vincita"
+	if sm.UsesRemaining() != 2 || sm.Exhausted() {
+		t.Fatalf("after 1 use: remaining=%d exhausted=%v, want 2/false", sm.UsesRemaining(), sm.Exhausted())
+	}
+
+	sm.Uses = 3
+	sm.LastWon = true
+	sm.LastOutcomeText = "JACKPOT!"
+	if sm.UsesRemaining() != 0 || !sm.Exhausted() {
+		t.Fatalf("after 3 uses: remaining=%d exhausted=%v, want 0/true", sm.UsesRemaining(), sm.Exhausted())
+	}
+
+	sm.Uses = 5 // clamp remaining at 0
+	if sm.UsesRemaining() != 0 || !sm.Exhausted() {
+		t.Fatalf("overused slot: remaining=%d exhausted=%v, want 0/true", sm.UsesRemaining(), sm.Exhausted())
+	}
+
+	// Explicit custom MaxUses.
+	custom := SlotMachine{MaxUses: 2, Uses: 1}
+	if custom.UsesRemaining() != 1 || custom.Exhausted() {
+		t.Fatalf("custom MaxUses=2, Uses=1: remaining=%d exhausted=%v", custom.UsesRemaining(), custom.Exhausted())
+	}
+	custom.Uses = 2
+	if custom.UsesRemaining() != 0 || !custom.Exhausted() {
+		t.Fatalf("custom MaxUses=2, Uses=2: remaining=%d exhausted=%v", custom.UsesRemaining(), custom.Exhausted())
+	}
+}
+
+func TestObstacle3DAndTypes(t *testing.T) {
+	types := []ObstacleType{
+		ObstaclePendulum,
+		ObstacleSweeper,
+		ObstacleLaserGate,
+		ObstacleUpdraft,
+		ObstacleBumper,
+	}
+	seen := make(map[ObstacleType]bool, len(types))
+	for _, ot := range types {
+		if seen[ot] {
+			t.Fatalf("duplicate ObstacleType value %v", ot)
+		}
+		seen[ot] = true
+		if ot.NameIT() == "" {
+			t.Errorf("ObstacleType %v missing Italian name", ot)
+		}
+	}
+
+	obs := Obstacle3D{
+		ID:           7,
+		Type:         ObstacleLaserGate,
+		Anchor:       Vec3{X: 0, Y: 12, Z: 0},
+		Pos:          Vec3{X: 0, Y: 12, Z: 0},
+		Size:         Vec3{X: 4, Y: 0.25, Z: 0.25},
+		Axis:         Vec3{X: 1, Y: 0, Z: 0},
+		Phase:        0.5,
+		Speed:        1.5,
+		Amplitude:    3.0,
+		Active:       false,
+		CycleTimer:   1.2,
+		Telegraphing: true,
+		Jiggle:       NewJiggleSpring1D(180, 14, 0.3),
+	}
+	room := &FloorRoom3D{
+		Floor:     1,
+		HalfWidth: RoomHalfWidth,
+		Obstacles: []Obstacle3D{obs},
+	}
+	if len(room.Obstacles) != 1 || room.Obstacles[0].Type != ObstacleLaserGate || !room.Obstacles[0].Telegraphing {
+		t.Fatalf("unexpected FloorRoom3D.Obstacles: %+v", room.Obstacles)
+	}
+}
+
+func TestMenuScreenAndMouseInputs(t *testing.T) {
+	if MenuMain == MenuControls || MenuControls == MenuCompendium || MenuMain == MenuCompendium {
+		t.Fatal("MenuScreen enum values must be distinct")
+	}
+	g := GameState3D{
+		Phase:          PhaseTitle,
+		MenuScreen:     MenuCompendium,
+		MenuHoveredBtn: 2,
+		QuitRequested:  true,
+	}
+	if g.MenuScreen != MenuCompendium || g.MenuHoveredBtn != 2 || !g.QuitRequested {
+		t.Fatalf("unexpected GameState3D menu fields: %+v", g)
+	}
+
+	in := InputState3D{
+		MouseX:           640.0,
+		MouseY:           360.0,
+		MouseLeftPressed: true,
+		MouseLeftHeld:    true,
+	}
+	if in.MouseX != 640.0 || in.MouseY != 360.0 || !in.MouseLeftPressed || !in.MouseLeftHeld {
+		t.Fatalf("unexpected InputState3D mouse fields: %+v", in)
+	}
+}

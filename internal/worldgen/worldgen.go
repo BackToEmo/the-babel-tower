@@ -66,16 +66,11 @@ func deriveSeed(seed int64, floor int, nonce int64) int64 {
 }
 
 func gracePeriodForFloor(floor int) float64 {
-	zone := (floor - 1) / 20
-	grace := 4.5 - 0.5*float64(zone)
-	if grace < 2.5 {
-		grace = 2.5
-	}
-	return grace
+	return model.LavaGraceForFloor(floor)
 }
 
 func lavaSpeedForFloor(floor int, isBoss bool) float64 {
-	speed := model.BaseLavaSpeed + float64(floor-1)*model.LavaFloorScale
+	speed := model.LavaSpeedForFloor(floor)
 	if isBoss {
 		speed *= model.BossLavaSpeedMult
 	}
@@ -106,19 +101,20 @@ func (g *Generator) generateAttempt(floor int, seed int64, rng *rand.Rand, rolle
 	return room
 }
 
-// buildRegularFloor constructs a 3D vertical parkour floor with a guaranteed climbable spine,
-// express wall-run / wall-climb / ramp / bounce / crumble lanes, side alcoves, RNG interactables,
-// and grounded + flying enemies.
+// buildRegularFloor constructs a 3D vertical parkour floor in the spacious 48m × 48m shaft
+// with varied platform sizes, a guaranteed climbable spine, express wall-run / wall-climb /
+// ramp / bounce / crumble lanes, side alcoves, exact per-floor economy interactables,
+// diverse 3D obstacles, and floor-scaled grounded + flying enemies.
 func (g *Generator) buildRegularFloor(room *model.FloorRoom3D, rng *rand.Rand, roller model.ItemRoller3D) {
 	floor := room.Floor
 	halfW := room.HalfWidth
 	nextPlatID := 1
 
-	// 1. Safe starting platform at Y = 0 (7.6m × 7.6m centered).
+	// 1. Safe welcoming starting terrace at Y = 0 (9.0m × 9.0m centered).
 	startPlat := makeBoxPlatform(
 		nextPlatID,
 		0.0, 0.0, 0.0,
-		7.6, model.PlatformThickness, 7.6,
+		9.0, model.PlatformThickness, 9.0,
 		model.PlatformSolid,
 		true,
 	)
@@ -126,12 +122,12 @@ func (g *Generator) buildRegularFloor(room *model.FloorRoom3D, rng *rand.Rand, r
 	room.Platforms = append(room.Platforms, startPlat)
 	room.SpawnPos = model.Vec3{X: 0.0, Y: 0.0, Z: 0.0}
 
-	// 2. Plan top exit platform (Y ∈ [96.5, 98.0], 6.0m × 6.0m).
+	// 2. Plan top exit terrace (Y ∈ [96.5, 98.0], 6.8m × 6.8m) across the 48m × 48m shaft.
 	exitTopY := 96.5 + rng.Float64()*1.5
-	exitSize := 6.0
-	exitMargin := exitSize*0.5 + 1.2
-	exitTargetX := (rng.Float64()*2.0 - 1.0) * (halfW - exitMargin - 2.5)
-	exitTargetZ := (rng.Float64()*2.0 - 1.0) * (halfW - exitMargin - 2.5)
+	exitSize := 6.8
+	exitMargin := exitSize*0.5 + 1.5
+	exitTargetX := (rng.Float64()*2.0 - 1.0) * (halfW - exitMargin - 3.0)
+	exitTargetZ := (rng.Float64()*2.0 - 1.0) * (halfW - exitMargin - 3.0)
 
 	// 3. Pick architectural pattern and build the 3D climbable parkour spine.
 	pattern := floorPattern(rng.Intn(4))
@@ -164,14 +160,92 @@ func (g *Generator) buildRegularFloor(room *model.FloorRoom3D, rng *rand.Rand, r
 	// 5. Add 3D parkour express architecture (wall-run panels, climbable pillars, ramps, bounce pads, crumble bridges).
 	g.addParkourArchitecture(room, rng, &nextPlatID)
 
-	// 6. Add safe reachable side-route alcoves for Slot Machine, Chests, Parkour Idols, and bonus coins.
-	alcoves := g.addSideAlcoves(room, rng, &nextPlatID, 4)
+	// 6. Add safe reachable side-route alcoves for Slot Machine, Chests, Parkour Idol, and bonus coins.
+	alcoves := g.addSideAlcoves(room, rng, &nextPlatID, 5)
 
-	// 7. Populate RNG interactables (Slot Machine, Parkour Idols, Loot Chests, Coin trails/clusters).
+	// 7. Populate exact per-floor economy interactables (1 Slot Machine, 2 Chests, 1 Idol, Coins).
 	g.populateInteractables(room, alcoves, exitPlat.ID, rng, roller)
 
-	// 8. Populate Grounded and Flying 3D enemies respecting floor progression and safe bounds.
+	// 8. Populate diverse 3D kinetic obstacles scaled with floor depth (never on start/exit/interactables).
+	g.populateObstacles(room, exitPlat.ID, rng, false)
+
+	// 9. Populate Grounded and Flying 3D enemies respecting floor progression and safe bounds.
 	g.populateEnemies(room, exitPlat.ID, rng, false)
+}
+
+// platformSizeClass categorizes the 4 distinct platform silhouettes mixed on every floor.
+type platformSizeClass int
+
+const (
+	sizeTerrace       platformSizeClass = iota // Large welcoming terrace / deck (6.5m–9.5m)
+	sizeMedium                                 // Medium parkour pad (3.8m–5.8m)
+	sizeBridge                                 // Narrow balance bridge / catwalk (1.8m–2.4m × 7.0m–10.0m)
+	sizeSteppingStone                          // Small precision stepping stone (2.2m–3.0m)
+)
+
+// pickSpinePlatformFootprint chooses a varied platform footprint scaled by floor difficulty.
+func pickSpinePlatformFootprint(floor, step int, dirX, dirZ float64, rng *rand.Rand) (wX, dZ float64, cls platformSizeClass) {
+	// Guarantee genuine variety along the climb spine with periodic signature pieces.
+	if step > 0 && step%13 == 4 {
+		cls = sizeTerrace
+	} else if step > 0 && step%11 == 7 {
+		cls = sizeBridge
+	} else if step > 0 && step%15 == 10 {
+		cls = sizeSteppingStone
+	} else {
+		r := rng.Float64()
+		if floor <= 15 {
+			// Early floors (1-15): generous terraces & medium pads, occasional bridges, few small stones.
+			switch {
+			case r < 0.34:
+				cls = sizeTerrace
+			case r < 0.78:
+				cls = sizeMedium
+			case r < 0.93:
+				cls = sizeBridge
+			default:
+				cls = sizeSteppingStone
+			}
+		} else {
+			// Floors 16-100: progressively tighter platforms with more stepping stones & narrow catwalks.
+			late := float64(floor-15) / float64(model.TotalFloors-15) // 0.0 .. 1.0
+			terraceP := 0.22 - 0.11*late                              // 22% -> 11%
+			mediumP := 0.42 - 0.14*late                               // 42% -> 28%
+			bridgeP := 0.18 + 0.05*late                               // 18% -> 23%
+			// Remaining probability goes to small precision stepping stones (18% -> 38%).
+			switch {
+			case r < terraceP:
+				cls = sizeTerrace
+			case r < terraceP+mediumP:
+				cls = sizeMedium
+			case r < terraceP+mediumP+bridgeP:
+				cls = sizeBridge
+			default:
+				cls = sizeSteppingStone
+			}
+		}
+	}
+
+	switch cls {
+	case sizeTerrace:
+		wX = 6.5 + rng.Float64()*3.0 // 6.5m .. 9.5m
+		dZ = 6.5 + rng.Float64()*3.0
+	case sizeMedium:
+		wX = 3.8 + rng.Float64()*2.0 // 3.8m .. 5.8m
+		dZ = 3.8 + rng.Float64()*2.0
+	case sizeBridge:
+		narrow := 1.8 + rng.Float64()*0.6 // 1.8m .. 2.4m
+		long := 7.0 + rng.Float64()*3.0   // 7.0m .. 10.0m
+		if math.Abs(dirX) >= math.Abs(dirZ) {
+			wX, dZ = long, narrow
+		} else {
+			wX, dZ = narrow, long
+		}
+	case sizeSteppingStone:
+		wX = 2.2 + rng.Float64()*0.8 // 2.2m .. 3.0m
+		dZ = 2.2 + rng.Float64()*0.8
+	}
+	return wX, dZ, cls
 }
 
 // buildClimbChain constructively generates a 3D climbable sequence of platforms ascending
@@ -195,12 +269,18 @@ func (g *Generator) buildClimbChain(
 	prev := startPlat
 	curTopY := prev.Bounds.Max.Y
 
-	// Difficulty progression: early floors have larger platforms and gentler steps.
+	// Progressive vertical pacing: Floors 1-15 feel relaxed; Floors 16-100 tighten smoothly.
 	progress := float64(floor-1) / float64(model.TotalFloors-1) // 0.0 .. 1.0
-	minStepY := 1.55 + 0.25*progress                             // 1.55m -> 1.80m
-	maxStepY := 2.02 + 0.18*progress                             // 2.02m -> 2.20m (strictly < 2.35m)
-	minFoot := 4.00 - 1.15*progress                              // 4.00m -> 2.85m (strictly >= 2.60m)
-	maxFoot := 5.20 - 1.30*progress                              // 5.20m -> 3.90m (strictly <= 6.40m)
+	var minStepY, maxStepY float64
+	if floor <= 15 {
+		early := float64(floor-1) / 14.0
+		minStepY = 1.45 + 0.18*early // 1.45m -> 1.63m
+		maxStepY = 1.92 + 0.14*early // 1.92m -> 2.06m
+	} else {
+		late := float64(floor-15) / float64(model.TotalFloors-15)
+		minStepY = 1.63 + 0.20*late // 1.63m -> 1.83m
+		maxStepY = 2.06 + 0.12*late // 2.06m -> 2.18m (strictly < SafeVerticalStep 2.30m)
+	}
 
 	// Macro pattern state.
 	angle := rng.Float64() * 2.0 * math.Pi
@@ -211,36 +291,22 @@ func (g *Generator) buildClimbChain(
 	twinAxisX := rng.Intn(2) == 0
 
 	const maxSteps = 180
-	for step := 0; step < maxSteps && (targetTopY-curTopY) > 2.10; step++ {
+	for step := 0; step < maxSteps && (targetTopY-curTopY) > 2.05; step++ {
 		remY := targetTopY - curTopY
 		dy := minStepY + rng.Float64()*(maxStepY-minStepY)
-		if remY-dy < 1.35 && remY > 2.10 {
+		if remY-dy < 1.30 && remY > 2.05 {
 			// Split the final gap evenly so the last step into targetTopY is comfortable.
-			dy = clampFloat(remY*0.5, 1.35, 2.15)
+			dy = clampFloat(remY*0.5, 1.30, 2.12)
 		}
-		if dy > 2.22 {
-			dy = 2.22
+		if dy > 2.18 {
+			dy = 2.18
 		}
 		nextTopY := curTopY + dy
 
-		// Footprint dimensions.
-		wX := minFoot + rng.Float64()*(maxFoot-minFoot)
-		dZ := minFoot + rng.Float64()*(maxFoot-minFoot)
-		wX = clampFloat(wX, model.MinPlatformSize, model.MaxPlatformSize)
-		dZ = clampFloat(dZ, model.MinPlatformSize, model.MaxPlatformSize)
-
-		// Choose platform type for this spine node.
-		platType := pickSpinePlatformType(floor, step, remY, prev.Type, stationaryOnly, rng)
-		thick := model.PlatformThickness
-		if platType == model.PlatformRamp {
-			// Ensure ramp top is reachable cleanly; ramp slope rises over its depth.
-			thick = clampFloat(dy*0.85, 1.1, 1.85)
-		}
-
-		// Compute desired movement direction in XZ.
+		// Compute desired movement direction in XZ first so narrow bridges align with travel.
 		prevC := prev.Bounds.Center()
 		var dirX, dirZ float64
-		if remY <= 11.5 {
+		if remY <= 13.0 {
 			// Steer cleanly toward (targetX, targetZ) during the final approach.
 			vx := targetX - prevC.X
 			vz := targetZ - prevC.Z
@@ -255,21 +321,44 @@ func (g *Generator) buildClimbChain(
 			dirX, dirZ, angle = patternDirection(pattern, prevC, angle, spinDir, twinAxisX, step, halfW, rng)
 		}
 
+		// Pick varied platform footprint (terrace, medium pad, narrow bridge, or precision stone).
+		wX, dZ, sizeCls := pickSpinePlatformFootprint(floor, step, dirX, dirZ, rng)
+
+		// Choose platform type for this spine node.
+		platType := pickSpinePlatformType(floor, step, remY, prev.Type, stationaryOnly, sizeCls, rng)
+		thick := model.PlatformThickness
+		if platType == model.PlatformRamp {
+			// Ensure ramp top is reachable cleanly; ramp slope rises over its depth.
+			thick = clampFloat(dy*0.85, 1.1, 1.85)
+		}
+
 		maxGap := SafeHorizontalGap3D(dy)
-		desiredGap := 1.15 + rng.Float64()*math.Min(2.05, math.Max(0.4, maxGap*0.74-1.15))
+		gapMin := 0.95 + 0.35*progress
+		gapMax := math.Min(2.40, math.Max(gapMin+0.35, maxGap*(0.62+0.14*progress)))
+		desiredGap := gapMin + rng.Float64()*(gapMax-gapMin)
 
 		cand, ok := placeValidSpineStep(
 			prev, nextTopY, wX, thick, dZ, platType,
 			dirX, dirZ, desiredGap, maxGap,
 			halfW, rng, *nextID, allSoFar,
 		)
+		if !ok && (sizeCls == sizeTerrace || sizeCls == sizeBridge) {
+			// If a huge terrace or long catwalk couldn't fit without overlapping, retry with a medium pad.
+			medW := 4.2 + rng.Float64()*1.0
+			medD := 4.2 + rng.Float64()*1.0
+			cand, ok = placeValidSpineStep(
+				prev, nextTopY, medW, model.PlatformThickness, medD, model.PlatformNormal,
+				dirX, dirZ, desiredGap*0.85, maxGap,
+				halfW, rng, *nextID, allSoFar,
+			)
+		}
 		if !ok {
 			// Guaranteed fallback: compact PlatformNormal stepping directly toward shaft center or target.
 			fbType := model.PlatformNormal
 			fbThick := model.PlatformThickness
-			fbSize := clampFloat(minFoot, model.MinPlatformSize, 3.6)
+			fbSize := 3.6 - 0.8*progress
 			tx, tz := 0.0, 0.0
-			if remY <= 14.0 {
+			if remY <= 15.0 {
 				tx, tz = targetX, targetZ
 			}
 			vx, vz := tx-prevC.X, tz-prevC.Z
@@ -310,17 +399,28 @@ func (g *Generator) buildClimbChain(
 	return chain
 }
 
-func pickSpinePlatformType(floor, step int, remY float64, prevType model.PlatformType, stationaryOnly bool, rng *rand.Rand) model.PlatformType {
+func pickSpinePlatformType(floor, step int, remY float64, prevType model.PlatformType, stationaryOnly bool, sizeCls platformSizeClass, rng *rand.Rand) model.PlatformType {
 	if stationaryOnly || step < 2 || remY < 6.5 {
 		return model.PlatformNormal
 	}
 	r := rng.Float64()
 
-	// Moving platforms unlock at Floor 15+ (higher rate at Floor 28+), never two in a row.
-	if floor >= 15 && prevType != model.PlatformMoving {
+	// Narrow balance bridges stay stationary (Normal or Ice on deeper floors).
+	if sizeCls == sizeBridge {
+		if floor >= 36 && r < 0.16 {
+			return model.PlatformIce
+		}
+		return model.PlatformNormal
+	}
+
+	// Moving platforms unlock at Floor 16+ (progressive increase toward late floors), never two in a row.
+	if floor >= 16 && prevType != model.PlatformMoving && sizeCls != sizeTerrace {
 		moveProb := 0.06
-		if floor >= 28 {
-			moveProb = 0.13
+		if floor >= 30 {
+			moveProb = 0.12
+		}
+		if floor >= 65 {
+			moveProb = 0.16
 		}
 		if r < moveProb {
 			return model.PlatformMoving
@@ -328,8 +428,8 @@ func pickSpinePlatformType(floor, step int, remY float64, prevType model.Platfor
 		r -= moveProb
 	}
 
-	// Ice slabs unlock at Floor 40+ (higher rate at Floor 55+).
-	if floor >= 40 {
+	// Ice slabs unlock at Floor 36+ (higher rate at Floor 55+).
+	if floor >= 36 {
 		iceProb := 0.08
 		if floor >= 55 {
 			iceProb = 0.16
@@ -340,10 +440,10 @@ func pickSpinePlatformType(floor, step int, remY float64, prevType model.Platfor
 		r -= iceProb
 	}
 
-	// Bounce pads unlock at Floor 5+ (higher rate at Floor 15+), never two in a row.
-	if floor >= 5 && prevType != model.PlatformBounce {
-		bounceProb := 0.06
-		if floor >= 15 {
+	// Bounce pads unlock at Floor 5+ (higher rate at Floor 16+), never two in a row, never huge terraces.
+	if floor >= 5 && prevType != model.PlatformBounce && sizeCls != sizeTerrace {
+		bounceProb := 0.05
+		if floor >= 16 {
 			bounceProb = 0.10
 		}
 		if r < bounceProb {
@@ -352,10 +452,10 @@ func pickSpinePlatformType(floor, step int, remY float64, prevType model.Platfor
 		r -= bounceProb
 	}
 
-	// Ramps unlock at Floor 3+ (higher rate at Floor 8+), never two in a row.
-	if floor >= 3 && prevType != model.PlatformRamp {
-		rampProb := 0.06
-		if floor >= 8 {
+	// Ramps unlock at Floor 3+ (higher rate at Floor 10+), never two in a row.
+	if floor >= 3 && prevType != model.PlatformRamp && sizeCls != sizeTerrace {
+		rampProb := 0.05
+		if floor >= 10 {
 			rampProb = 0.10
 		}
 		if r < rampProb {
@@ -377,9 +477,9 @@ func patternDirection(
 ) (dirX, dirZ, nextAngle float64) {
 	switch pattern {
 	case patternHelix:
-		// Smooth orbital spiral along radius ~8.5-11.0m.
-		nextAngle = angle + spinDir*(0.42+rng.Float64()*0.22)
-		orbitR := 8.5 + 2.2*math.Sin(float64(step)*0.35)
+		// Grand sweeping orbital spiral across the spacious 48m × 48m shaft (~11.5m–18.2m radius).
+		nextAngle = angle + spinDir*(0.34+rng.Float64()*0.20)
+		orbitR := halfW*0.62 + halfW*0.14*math.Sin(float64(step)*0.30)
 		goalX := orbitR * math.Cos(nextAngle)
 		goalZ := orbitR * math.Sin(nextAngle)
 		vx, vz := goalX-prevC.X, goalZ-prevC.Z
@@ -390,24 +490,24 @@ func patternDirection(
 		return math.Cos(nextAngle), math.Sin(nextAngle), nextAngle
 
 	case patternCrisscross:
-		// Sweeping diagonals back and forth across the 30m × 30m chasm.
-		if step%4 == 0 {
-			nextAngle = angle + math.Pi*(0.65+rng.Float64()*0.55)
+		// Bold sweeping diagonals back and forth across the open 48m × 48m chasm.
+		if step%5 == 0 {
+			nextAngle = angle + math.Pi*(0.62+rng.Float64()*0.56)
 		} else {
-			nextAngle = angle + (rng.Float64()-0.5)*0.45
+			nextAngle = angle + (rng.Float64()-0.5)*0.40
 		}
-		// Gently pull back inward if hugging a corner.
-		if math.Abs(prevC.X) > halfW-4.5 || math.Abs(prevC.Z) > halfW-4.5 {
-			nextAngle = math.Atan2(-prevC.Z, -prevC.X) + (rng.Float64()-0.5)*0.8
+		// Gently pull back inward if approaching the outer perimeter.
+		if math.Abs(prevC.X) > halfW-5.5 || math.Abs(prevC.Z) > halfW-5.5 {
+			nextAngle = math.Atan2(-prevC.Z, -prevC.X) + (rng.Float64()-0.5)*0.75
 		}
 		return math.Cos(nextAngle), math.Sin(nextAngle), nextAngle
 
 	case patternCentralSpire:
-		// Tighter spiral around a central core (radius ~4.5-7.5m) with occasional outward flares.
-		nextAngle = angle + spinDir*(0.58+rng.Float64()*0.28)
-		orbitR := 5.6
+		// Sculpted spiral around a central core (~8.2m) with dramatic outward flares (~15.8m).
+		nextAngle = angle + spinDir*(0.50+rng.Float64()*0.24)
+		orbitR := halfW * 0.34
 		if step%5 == 0 {
-			orbitR = 9.5
+			orbitR = halfW * 0.66
 		}
 		goalX := orbitR * math.Cos(nextAngle)
 		goalZ := orbitR * math.Sin(nextAngle)
@@ -419,19 +519,19 @@ func patternDirection(
 		return math.Cos(nextAngle), math.Sin(nextAngle), nextAngle
 
 	case patternTwinTowers:
-		// Climb one side for 3 steps, then cross the chasm to the opposite tower!
+		// Climb one side of the 48m shaft, then bridge across the chasm to the opposite tower!
 		side := 1.0
-		if (step/4)%2 == 1 {
+		if (step/5)%2 == 1 {
 			side = -1.0
 		}
-		lateral := math.Sin(float64(step)*0.9) * 7.5
+		lateral := math.Sin(float64(step)*0.75) * (halfW * 0.52)
 		var goalX, goalZ float64
 		if twinAxisX {
-			goalX = side * 8.8
+			goalX = side * (halfW * 0.58)
 			goalZ = lateral
 		} else {
 			goalX = lateral
-			goalZ = side * 8.8
+			goalZ = side * (halfW * 0.58)
 		}
 		vx, vz := goalX-prevC.X, goalZ-prevC.Z
 		d := math.Hypot(vx, vz)
@@ -550,25 +650,28 @@ func placeConnectedExitPlatform(
 	return cand
 }
 
-// addParkourArchitecture populates the 3D shaft with express parkour elements:
+// addParkourArchitecture populates the spacious 48m × 48m shaft with express parkour elements:
 // wall-run billboards, smooth climbable pillars, bounce pads, inclined ramps, and crumble shortcuts.
 func (g *Generator) addParkourArchitecture(room *model.FloorRoom3D, rng *rand.Rand, nextID *int) {
 	floor := room.Floor
 	halfW := room.HalfWidth
 
-	// 1. Tall vertical Wall-Run Panels (PlatformWallRun) along shaft walls & spine flanks (Floor 1+).
-	wallRunCount := 4
-	if floor >= 5 {
-		wallRunCount = 6
+	// 1. Tall vertical Wall-Run Panels (PlatformWallRun) along shaft walls (Floor 1+).
+	wallRunCount := 5
+	if floor >= 10 {
+		wallRunCount = 7
+	}
+	if floor >= 40 {
+		wallRunCount = 8
 	}
 	for i := 0; i < wallRunCount; i++ {
-		bandY := 14.0 + float64(i)*(74.0/float64(wallRunCount)) + rng.Float64()*6.0
-		panelH := 3.8 + rng.Float64()*0.8
-		panelLen := 6.5 + rng.Float64()*3.0
+		bandY := 14.0 + float64(i)*(74.0/float64(wallRunCount)) + rng.Float64()*5.0
+		panelH := 4.2 + rng.Float64()*0.9
+		panelLen := 8.5 + rng.Float64()*4.0
 		panelThick := 0.55
 
 		side := (i + rng.Intn(4)) % 4
-		offset := (rng.Float64()*2.0 - 1.0) * (halfW - panelLen*0.5 - 1.5)
+		offset := (rng.Float64()*2.0 - 1.0) * (halfW - panelLen*0.5 - 2.0)
 		var cx, cz, wx, dz float64
 		switch side {
 		case 0: // -X wall
@@ -589,15 +692,15 @@ func (g *Generator) addParkourArchitecture(room *model.FloorRoom3D, rng *rand.Ra
 	}
 
 	// 2. Smooth Climbable Pillars / Columns (PlatformSolid) for wall-jump, short wall-climb & ledge-grab (Floor 1+).
-	pillarCount := 4 + rng.Intn(3)
+	pillarCount := 6 + rng.Intn(4)
 	for i := 0; i < pillarCount; i++ {
 		baseY := 12.0 + float64(i)*(74.0/float64(pillarCount)) + rng.Float64()*5.0
-		pillarH := 5.5 + rng.Float64()*4.5
-		size := 1.7 + rng.Float64()*0.6
+		pillarH := 6.0 + rng.Float64()*5.0
+		size := 1.8 + rng.Float64()*0.7
 
 		for try := 0; try < 10; try++ {
-			px := (rng.Float64()*2.0 - 1.0) * (halfW - 3.2)
-			pz := (rng.Float64()*2.0 - 1.0) * (halfW - 3.2)
+			px := (rng.Float64()*2.0 - 1.0) * (halfW - 4.0)
+			pz := (rng.Float64()*2.0 - 1.0) * (halfW - 4.0)
 			p := makeBoxPlatform(*nextID, px, baseY+pillarH, pz, size, pillarH, size, model.PlatformSolid, false)
 			if !overlapsAny(p.Bounds, room.Platforms, 0.65) && !violatesSpineHeadroom(p.Bounds, room.Platforms) {
 				*nextID++
@@ -610,26 +713,35 @@ func (g *Generator) addParkourArchitecture(room *model.FloorRoom3D, rng *rand.Ra
 	// 3. Express Bounce Pads (PlatformBounce) beside mid-tower spine platforms (Floor 5+).
 	if floor >= 5 {
 		bounceCount := 2
-		if floor >= 15 {
+		if floor >= 16 {
 			bounceCount = 3
+		}
+		if floor >= 50 {
+			bounceCount = 4
 		}
 		g.addExpressSidePads(room, rng, nextID, bounceCount, model.PlatformBounce, 20.0, 82.0)
 	}
 
-	// 4. Express Crumbling Shortcut Blocks (PlatformCrumble) (Floor 10+).
+	// 4. Express Crumbling Shortcut Blocks (PlatformCrumble) (Floor 10+, scaling up on Floors 16-100).
 	if floor >= 10 {
 		crumbleCount := 2
-		if floor >= 18 {
-			crumbleCount = 4
+		if floor >= 16 {
+			crumbleCount = 3
+		}
+		if floor >= 35 {
+			crumbleCount = 5
+		}
+		if floor >= 70 {
+			crumbleCount = 6
 		}
 		g.addExpressSidePads(room, rng, nextID, crumbleCount, model.PlatformCrumble, 18.0, 86.0)
 	}
 
 	// 5. Express Inclined Ramps (PlatformRamp) (Floor 3+).
 	if floor >= 3 {
-		rampCount := 1
-		if floor >= 8 {
-			rampCount = 2
+		rampCount := 2
+		if floor >= 20 {
+			rampCount = 3
 		}
 		g.addExpressRamps(room, rng, nextID, rampCount)
 	}
@@ -659,7 +771,7 @@ func (g *Generator) addExpressSidePads(
 		anchor := candidates[rng.Intn(len(candidates))]
 		ac := anchor.Bounds.Center()
 		angle := rng.Float64() * 2.0 * math.Pi
-		size := 3.0 + rng.Float64()*0.6
+		size := 3.0 + rng.Float64()*0.8
 		dist := anchor.Bounds.HalfSize().X + size*0.5 + 1.4 + rng.Float64()*1.2
 		cx, cz := clampCenterXZ(ac.X+math.Cos(angle)*dist, ac.Z+math.Sin(angle)*dist, size*0.5, size*0.5, halfW, 0.8)
 		topY := anchor.Bounds.Max.Y + (rng.Float64()*1.2 - 0.3)
@@ -701,13 +813,13 @@ func (g *Generator) addExpressRamps(room *model.FloorRoom3D, rng *rand.Rand, nex
 		var wx, dz float64
 		switch axis {
 		case 0:
-			dir, wx, dz = model.Vec3{X: 1}, 4.6, 3.0
+			dir, wx, dz = model.Vec3{X: 1}, 4.8, 3.2
 		case 1:
-			dir, wx, dz = model.Vec3{X: -1}, 4.6, 3.0
+			dir, wx, dz = model.Vec3{X: -1}, 4.8, 3.2
 		case 2:
-			dir, wx, dz = model.Vec3{Z: 1}, 3.0, 4.6
+			dir, wx, dz = model.Vec3{Z: 1}, 3.2, 4.8
 		default:
-			dir, wx, dz = model.Vec3{Z: -1}, 3.0, 4.6
+			dir, wx, dz = model.Vec3{Z: -1}, 3.2, 4.8
 		}
 		dist := math.Max(anchor.Bounds.HalfSize().X+wx*0.5, anchor.Bounds.HalfSize().Z+dz*0.5) + 1.3
 		cx, cz := clampCenterXZ(ac.X+dir.X*dist, ac.Z+dir.Z*dist, wx*0.5, dz*0.5, halfW, 0.8)
@@ -729,7 +841,8 @@ func (g *Generator) addExpressRamps(room *model.FloorRoom3D, rng *rand.Rand, nex
 }
 
 // addSideAlcoves spawns dedicated stationary safe side decks branching off the climb spine
-// at well-spaced heights so Slot Machines, Loot Chests, and Parkour Idols have readable homes.
+// at well-spaced heights so the Slot Machine, 2 Loot Chests, and Parkour Idol have
+// comfortable, readable homes.
 func (g *Generator) addSideAlcoves(room *model.FloorRoom3D, rng *rand.Rand, nextID *int, targetCount int) []model.Platform3D {
 	halfW := room.HalfWidth
 	var spinePlats []model.Platform3D
@@ -762,15 +875,19 @@ func (g *Generator) addSideAlcoves(room *model.FloorRoom3D, rng *rand.Rand, next
 		}
 
 		placed := false
-		for try := 0; try < 16 && !placed; try++ {
+		for try := 0; try < 18 && !placed; try++ {
 			anchor := bandAnchors[rng.Intn(len(bandAnchors))]
 			ac := anchor.Bounds.Center()
-			size := 4.0 + rng.Float64()*0.6
+			// Make the first alcove a generous welcoming rest deck (6.6m–7.6m) ideal for the Slot Machine.
+			size := 4.6 + rng.Float64()*1.6
+			if i == 0 && try < 10 {
+				size = 6.6 + rng.Float64()*1.0
+			}
 			angle := rng.Float64() * 2.0 * math.Pi
-			gap := 1.2 + rng.Float64()*1.5
+			gap := 1.1 + rng.Float64()*1.4
 			dist := math.Max(anchor.Bounds.HalfSize().X, anchor.Bounds.HalfSize().Z) + size*0.5 + gap
 			cx, cz := clampCenterXZ(ac.X+math.Cos(angle)*dist, ac.Z+math.Sin(angle)*dist, size*0.5, size*0.5, halfW, 0.8)
-			topY := anchor.Bounds.Max.Y + (rng.Float64()*1.0 - 0.3)
+			topY := anchor.Bounds.Max.Y + (rng.Float64()*0.9 - 0.3)
 
 			alc := makeBoxPlatform(*nextID, cx, topY, cz, size, model.PlatformThickness, size, model.PlatformNormal, false)
 			if overlapsAny(alc.Bounds, room.Platforms, 0.4) || violatesSpineHeadroom(alc.Bounds, room.Platforms) {
@@ -791,8 +908,11 @@ func (g *Generator) addSideAlcoves(room *model.FloorRoom3D, rng *rand.Rand, next
 	return alcoves
 }
 
-// populateInteractables spawns Slot Machines (>=1/floor), Parkour Idols (1-2/floor),
-// Loot Chests (1-2/floor, Rare+ on milestone/boss floors), and Coin trails/clusters.
+// populateInteractables spawns the exact balanced Isaac-style per-floor economy:
+//   - EXACTLY 1 Slot Machine (model.SlotsPerFloor) with MaxUses = model.SlotMaxUses (3)
+//   - EXACTLY 2 Loot Chests (model.ChestsPerFloor), Rare+ on milestone floors, Super/Ultra Rare on boss floors
+//   - EXACTLY 1 Parkour Idol (model.IdolsPerFloor)
+//   - Coins (trails & alcove clusters), and NO extra free ItemDrop3D pedestals.
 func (g *Generator) populateInteractables(
 	room *model.FloorRoom3D,
 	alcoves []model.Platform3D,
@@ -801,22 +921,25 @@ func (g *Generator) populateInteractables(
 	roller model.ItemRoller3D,
 ) {
 	floor := room.Floor
+	reachable := ReachablePlatformIDs(room)
 	usedPlatIDs := map[int]bool{
 		1:          true, // Never spawn interactables on Start platform
 		exitPlatID: true, // Keep Exit platform clear for portal entry
 	}
 
-	// Build prioritized list of safe stationary host platforms (alcoves first, then wide spine decks).
+	// Build prioritized list of BFS-reachable stationary host platforms (alcoves first, then spine decks).
 	var safeHosts []model.Platform3D
 	for _, a := range alcoves {
-		if isSafeInteractableHost(a, usedPlatIDs) {
+		if reachable[a.ID] && isSafeInteractableHost(a, usedPlatIDs) {
 			safeHosts = append(safeHosts, a)
 		}
 	}
-	// Add stationary mid-floor platforms as fallback/additional hosts.
 	var spineHosts []model.Platform3D
 	for _, p := range room.Platforms {
-		if isSafeInteractableHost(p, usedPlatIDs) && p.Bounds.Max.Y >= 14.0 && p.Bounds.Max.Y <= 88.0 {
+		if !reachable[p.ID] {
+			continue
+		}
+		if isSafeInteractableHost(p, usedPlatIDs) && p.Bounds.Max.Y >= 12.0 && p.Bounds.Max.Y <= 90.0 {
 			already := false
 			for _, sh := range safeHosts {
 				if sh.ID == p.ID {
@@ -834,7 +957,34 @@ func (g *Generator) populateInteractables(
 	})
 	safeHosts = append(safeHosts, spineHosts...)
 
-	pickHost := func(minY, maxY float64) (model.Platform3D, bool) {
+	// Fallback pool (any reachable stationary non-start/non-exit platform) so exact counts never fall short.
+	for _, p := range room.Platforms {
+		if !reachable[p.ID] || !isSafeInteractableHost(p, usedPlatIDs) {
+			continue
+		}
+		already := false
+		for _, sh := range safeHosts {
+			if sh.ID == p.ID {
+				already = true
+				break
+			}
+		}
+		if !already {
+			safeHosts = append(safeHosts, p)
+		}
+	}
+
+	pickHost := func(minY, maxY, minWidth float64) (model.Platform3D, bool) {
+		for _, h := range safeHosts {
+			if usedPlatIDs[h.ID] {
+				continue
+			}
+			sz := h.Bounds.Size()
+			if h.Bounds.Max.Y >= minY && h.Bounds.Max.Y <= maxY && sz.X >= minWidth && sz.Z >= minWidth {
+				usedPlatIDs[h.ID] = true
+				return h, true
+			}
+		}
 		for _, h := range safeHosts {
 			if usedPlatIDs[h.ID] {
 				continue
@@ -855,24 +1005,27 @@ func (g *Generator) populateInteractables(
 
 	nextObjID := 1
 
-	// 1. Slot Machine (GUARANTEED at least 1 per floor on a safe alcove/mid-floor platform).
-	if host, ok := pickHost(20.0, 72.0); ok {
+	// 1. EXACTLY 1 Slot Machine (model.SlotsPerFloor) with MaxUses = model.SlotMaxUses (3)
+	// on a comfortable reachable alcove/terrace platform.
+	for i := 0; i < model.SlotsPerFloor; i++ {
+		host, ok := pickHost(18.0, 74.0, 4.0)
+		if !ok {
+			break
+		}
 		hc := host.Bounds.Center()
 		room.SlotMachines = append(room.SlotMachines, model.SlotMachine{
 			ID:           nextObjID,
 			Pos:          model.Vec3{X: hc.X, Y: host.Bounds.Max.Y, Z: hc.Z},
 			Yaw:          yawTowardOrigin(hc.X, hc.Z),
 			SelectedTier: 0, // starts at 10-coin bet tier (cycles 10/50/100/200/1000)
+			MaxUses:      model.SlotMaxUses,
 			LeverJiggle:  model.NewJiggleSpring1D(190.0, 6.8, 0.45),
 		})
 		nextObjID++
 	}
 
-	// 2. Loot Chests (1 guaranteed + 50% chance for a 2nd chest; Rare+ on milestone/boss floors).
-	chestCount := 1
-	if rng.Float64() < 0.50 || room.IsBossFloor || floor%10 == 0 {
-		chestCount = 2
-	}
+	// 2. EXACTLY 2 Loot Chests (model.ChestsPerFloor):
+	//    Guaranteed Rare+ on milestone floors (every 10 floors), Super/Ultra Rare on boss floors.
 	primaryMinRarity := model.RarityCommon
 	if room.IsBossFloor {
 		if floor <= 40 {
@@ -884,12 +1037,12 @@ func (g *Generator) populateInteractables(
 		primaryMinRarity = model.RarityRare
 	}
 
-	for i := 0; i < chestCount; i++ {
-		minY, maxY := 24.0, 86.0
+	for i := 0; i < model.ChestsPerFloor; i++ {
+		minY, maxY := 20.0, 56.0
 		if i == 1 {
-			minY, maxY = 52.0, 90.0
+			minY, maxY = 52.0, 88.0
 		}
-		host, ok := pickHost(minY, maxY)
+		host, ok := pickHost(minY, maxY, 3.0)
 		if !ok {
 			break
 		}
@@ -917,17 +1070,9 @@ func (g *Generator) populateInteractables(
 		nextObjID++
 	}
 
-	// 3. Parkour Idols (1-2 per floor on tempting parkour platforms for random buffs/debuffs).
-	idolCount := 1
-	if rng.Float64() < 0.55 {
-		idolCount = 2
-	}
-	for i := 0; i < idolCount; i++ {
-		minY, maxY := 16.0, 58.0
-		if i == 1 {
-			minY, maxY = 56.0, 88.0
-		}
-		host, ok := pickHost(minY, maxY)
+	// 3. EXACTLY 1 Parkour Idol / Totem (model.IdolsPerFloor) on a reachable platform.
+	for i := 0; i < model.IdolsPerFloor; i++ {
+		host, ok := pickHost(22.0, 80.0, 2.6)
 		if !ok {
 			break
 		}
@@ -1020,21 +1165,32 @@ func (g *Generator) populateCoins(room *model.FloorRoom3D, alcoves []model.Platf
 }
 
 // populateEnemies spawns Grounded enemies on stationary non-start platforms and Flying enemies
-// hovering in open 3D air with safe spacing and floor progression (GDD §7).
+// hovering in open 3D air with safe spacing and progressive floor scaling:
+//   - Floors 1-15: 2-3 enemies max for relaxed, Isaac-like exploration pacing
+//   - Floors 16-100: progressive ramp up to 12-14 enemies with denser combos.
 func (g *Generator) populateEnemies(room *model.FloorRoom3D, exitPlatID int, rng *rand.Rand, isBossFloor bool) {
 	floor := room.Floor
 	halfW := room.HalfWidth
 
-	// Total enemy count scales with floor depth.
-	total := 3 + floor/8
-	if total > 14 {
-		total = 14
-	}
+	// Total enemy count scales cleanly with floor depth.
+	var total int
 	if isBossFloor {
 		// Boss floors focus on the Boss3D, with 2-4 supporting guards/fliers.
 		total = 2 + floor/40
 		if total > 4 {
 			total = 4
+		}
+	} else if floor <= 15 {
+		// Early floors (1-15): 2 enemies on Floors 1-7, 3 enemies on Floors 8-15.
+		total = 2
+		if floor >= 8 {
+			total = 3
+		}
+	} else {
+		// Floors 16-100: smooth ramp from 4 up to 14.
+		total = 4 + int(math.Round(float64(floor-16)*(10.0/84.0)))
+		if total > 14 {
+			total = 14
 		}
 	}
 
@@ -1088,8 +1244,8 @@ func (g *Generator) populateEnemies(room *model.FloorRoom3D, exitPlatID int, rng
 		if sz.X < 2.6 || sz.Z < 2.6 {
 			continue
 		}
-		// Keep Slot Machines and Chests peaceful (avoid spawning an enemy right on top of a Slot Machine).
-		if hasSlotOrChestOnPlatform(room, p) {
+		// Keep Slot Machines, Chests, and Idols peaceful.
+		if hasAnyInteractableOnPlatform(room, p) {
 			continue
 		}
 		groundedHosts = append(groundedHosts, p)

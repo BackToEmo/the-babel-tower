@@ -8,11 +8,12 @@ type FloorRoom3D struct {
 	Biome          BiomeType
 	IsBossFloor    bool
 	Seed           int64
-	HalfWidth      float64 // default RoomHalfWidth (15m -> 30m × 30m)
+	HalfWidth      float64 // default RoomHalfWidth (24m -> 48m × 48m)
 	Height         float64 // default RoomHeight (100m)
 	SpawnPos       Vec3
 	ExitPortal     ExitPortal3D
 	Platforms      []Platform3D
+	Obstacles      []Obstacle3D
 	Items          []ItemDrop3D
 	Coins          []CoinDrop
 	Chests         []LootChest
@@ -113,6 +114,9 @@ type RunStats3D struct {
 // GameState3D is the single source of truth shared across simulation, 3D rendering, and audio.
 type GameState3D struct {
 	Phase           GamePhase
+	MenuScreen      MenuScreen
+	MenuHoveredBtn  int
+	QuitRequested   bool
 	FloorNumber     int
 	Room            *FloorRoom3D
 	Player          Player3D

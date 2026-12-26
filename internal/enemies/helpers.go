@@ -29,6 +29,47 @@ type enemyBaseSpec struct {
 	Height       float64
 }
 
+// floorProgress returns a normalized 0.0 (Floor 1) to 1.0 (Floor 100) difficulty progression factor.
+func floorProgress(floor int) float64 {
+	if floor <= 1 {
+		return 0.0
+	}
+	if floor >= model.TotalFloors {
+		return 1.0
+	}
+	return float64(floor-1) / float64(model.TotalFloors-1)
+}
+
+// scaleByFloor linearly interpolates a combat pacing parameter from Floor 1 (early) to Floor 100 (late).
+func scaleByFloor(early, late float64, floor int) float64 {
+	return model.LerpFloat(early, late, floorProgress(floor))
+}
+
+// knockbackFloorScale returns a gentler knockback multiplier on early floors (0.62x on Floor 1)
+// scaling smoothly up to a genuine lava-shove threat on late floors (1.15x on Floor 100).
+func knockbackFloorScale(floor int) float64 {
+	return scaleByFloor(0.62, 1.15, floor)
+}
+
+// downBiasFloorScale scales downward knockback bias gently on early floors (0.55x on Floor 1)
+// up to full lava-dunk pressure on late floors (1.10x on Floor 100).
+func downBiasFloorScale(floor int) float64 {
+	return scaleByFloor(0.55, 1.10, floor)
+}
+
+// enemyMoveScale scales enemy movement/charge speed gently from 0.80x (Floor 1) to 1.10x (Floor 100).
+func enemyMoveScale(floor int) float64 {
+	return scaleByFloor(0.80, 1.10, floor)
+}
+
+// effectiveRoomHalfWidth returns the room's active half-width, defaulting to model.RoomHalfWidth (24.0m).
+func effectiveRoomHalfWidth(room *model.FloorRoom3D) float64 {
+	if room != nil && room.HalfWidth > 0 {
+		return room.HalfWidth
+	}
+	return model.RoomHalfWidth
+}
+
 func specForEnemyType(et model.EnemyType) enemyBaseSpec {
 	switch et {
 	case model.EnemyCharger:
@@ -36,7 +77,7 @@ func specForEnemyType(et model.EnemyType) enemyBaseSpec {
 			BaseHP:       55,
 			BaseCoins:    10,
 			BaseDamage:   14,
-			KnockbackPow: 15.0,
+			KnockbackPow: 14.5,
 			Radius:       0.58,
 			Height:       1.55,
 		}
@@ -45,7 +86,7 @@ func specForEnemyType(et model.EnemyType) enemyBaseSpec {
 			BaseHP:       110,
 			BaseCoins:    18,
 			BaseDamage:   22,
-			KnockbackPow: 16.0,
+			KnockbackPow: 15.5,
 			Radius:       0.78,
 			Height:       2.15,
 		}
@@ -54,7 +95,7 @@ func specForEnemyType(et model.EnemyType) enemyBaseSpec {
 			BaseHP:       135,
 			BaseCoins:    22,
 			BaseDamage:   18,
-			KnockbackPow: 18.5,
+			KnockbackPow: 17.5,
 			Radius:       0.72,
 			Height:       2.00,
 		}
@@ -63,7 +104,7 @@ func specForEnemyType(et model.EnemyType) enemyBaseSpec {
 			BaseHP:       45,
 			BaseCoins:    12,
 			BaseDamage:   8,
-			KnockbackPow: 16.0,
+			KnockbackPow: 15.5,
 			Radius:       0.50,
 			Height:       1.10,
 		}
@@ -72,7 +113,7 @@ func specForEnemyType(et model.EnemyType) enemyBaseSpec {
 			BaseHP:       65,
 			BaseCoins:    15,
 			BaseDamage:   16,
-			KnockbackPow: 14.0,
+			KnockbackPow: 13.0,
 			Radius:       0.55,
 			Height:       1.15,
 		}
@@ -106,6 +147,7 @@ func NewEnemyForFloor(id int, et model.EnemyType, floor int, pos model.Vec3, pla
 	hpScale := 1.0 + 0.045*float64(floor-1)
 	dmgScale := 1.0 + 0.015*float64(floor-1)
 	coinScale := 1.0 + 0.04*float64(floor-1)
+	kbScale := knockbackFloorScale(floor)
 
 	maxHP := math.Round(spec.BaseHP * hpScale)
 	coins := int(math.Round(float64(spec.BaseCoins) * coinScale))
@@ -129,7 +171,7 @@ func NewEnemyForFloor(id int, et model.EnemyType, floor int, pos model.Vec3, pla
 		HP:           maxHP,
 		MaxHP:        maxHP,
 		State:        model.EnemyPatrol,
-		KnockbackPow: spec.KnockbackPow,
+		KnockbackPow: math.Round(spec.KnockbackPow*kbScale*10) / 10,
 		Damage:       math.Round(spec.BaseDamage*dmgScale*10) / 10,
 		Alive:        true,
 		PlatformID:   platID,
@@ -170,7 +212,7 @@ func ensureEnemyDefaults(state *model.GameState3D, e *model.Enemy3D, floor int) 
 		e.Damage = math.Round(spec.BaseDamage*dmgScale*10) / 10
 	}
 	if e.KnockbackPow <= 0 {
-		e.KnockbackPow = spec.KnockbackPow
+		e.KnockbackPow = math.Round(spec.KnockbackPow*knockbackFloorScale(floor)*10) / 10
 	}
 	if e.CoinReward <= 0 {
 		coinScale := 1.0 + 0.04*float64(floor-1)

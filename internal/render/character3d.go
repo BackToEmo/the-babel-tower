@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 
+	"the-babel-tower/internal/assets"
 	"the-babel-tower/internal/model"
 )
 
@@ -383,22 +384,55 @@ func (r *Renderer) drawThirdPersonPlayer(pl model.Player3D, tick uint64, isRemot
 	jY := model.Clamp(1.0+pl.BodyJiggle.Pos.Y*0.45, 0.78, 1.25)
 	jXZ := model.Clamp(1.0-pl.BodyJiggle.Pos.Y*0.22, 0.85, 1.18)
 
-	// 1. Torso (pelvis + upper chest).
+	// 1. Torso (pelvis + sculpted chest).
 	pelvisPos := pivot
 	chestPos := pivot.Add(uUp.Scale(0.32 * jY))
-	p.AddOrientedBox(pelvisPos, model.Vec3{X: 0.19 * jXZ, Y: 0.14 * jY, Z: 0.13 * jXZ}, tRight, tUp, tFwd, limbDark, triDefault)
-	p.AddOrientedBox(chestPos, model.Vec3{X: 0.24 * jXZ, Y: 0.26 * jY, Z: 0.15 * jXZ}, uRight, uUp, uFwd, suitCol, triDefault)
+	torsoMesh, hasTorso := assets.GetMesh("player_torso")
+	headMesh, hasHead := assets.GetMesh("player_head")
+	limbMesh, hasLimb := assets.GetMesh("player_limb")
 
-	// 2. Head + Glowing Visor.
+	p.AddOrientedBox(pelvisPos, model.Vec3{X: 0.19 * jXZ, Y: 0.13 * jY, Z: 0.13 * jXZ}, tRight, tUp, tFwd, limbDark, triDefault)
+	if hasTorso && torsoMesh != nil {
+		p.AddMeshBasis(torsoMesh, chestPos, model.Vec3{X: 0.56 * jXZ, Y: 0.58 * jY, Z: 0.46 * jXZ}, uRight, uUp, uFwd, suitCol, 0.06)
+	} else {
+		p.AddOrientedBox(chestPos, model.Vec3{X: 0.24 * jXZ, Y: 0.26 * jY, Z: 0.15 * jXZ}, uRight, uUp, uFwd, suitCol, triDefault)
+	}
+
+	// 2. Sculpted Head + Glowing Visor.
 	headPos := chestPos.Add(uUp.Scale(0.41 * jY))
-	p.AddOrientedBox(headPos, model.Vec3{X: 0.16, Y: 0.17, Z: 0.16}, uRight, uUp, uFwd, suitCol, triDefault)
-	visorPos := headPos.Add(uFwd.Scale(0.155)).Add(uUp.Scale(0.02))
-	p.AddOrientedBox(visorPos, model.Vec3{X: 0.145, Y: 0.055, Z: 0.025}, uRight, uUp, uFwd, visorCol, triUnlit)
+	if hasHead && headMesh != nil {
+		p.AddMeshBasis(headMesh, headPos, model.Vec3{X: 0.42, Y: 0.40, Z: 0.42}, uRight, uUp, uFwd, suitCol, 0.08)
+	} else {
+		p.AddOrientedBox(headPos, model.Vec3{X: 0.16, Y: 0.17, Z: 0.16}, uRight, uUp, uFwd, suitCol, triDefault)
+	}
+	visorPos := headPos.Add(uFwd.Scale(0.165)).Add(uUp.Scale(0.02))
+	p.AddOrientedBox(visorPos, model.Vec3{X: 0.145, Y: 0.052, Z: 0.024}, uRight, uUp, uFwd, visorCol, triUnlit)
+
+	// Helper to render a smooth .obj limb segment from p0 to p1.
+	drawLimbSeg := func(p0, p1 model.Vec3, radius float64, col color.RGBA, flags triFlags) {
+		axis := p1.Sub(p0)
+		segLen := axis.Len()
+		if segLen < 1e-4 {
+			return
+		}
+		if hasLimb && limbMesh != nil {
+			mid := p0.Add(p1).Scale(0.5)
+			lUp := axis.Scale(1.0 / segLen)
+			ref := uFwd
+			if math.Abs(lUp.Dot(ref)) > 0.92 {
+				ref = uRight
+			}
+			lRight := lUp.Cross(ref).Normalize()
+			lFwd := lUp.Cross(lRight).Normalize()
+			radScale := radius * 4.2
+			p.AddMeshBasisFlags(limbMesh, mid, model.Vec3{X: radScale, Y: segLen * 1.04, Z: radScale}, lRight, lUp, lFwd, col, 0.04, flags)
+			return
+		}
+		p.AddCylinder(p0, p1, radius, radius*0.86, 5, col, flags)
+	}
 
 	// Helper to compute articulated 2-segment limb endpoints (shoulder/hip -> elbow/knee -> hand/foot).
 	drawLimb := func(origin model.Vec3, sideSign, pitch, roll, bend, upperLen, lowerLen, rUpper, rLower float64, bendForward bool, colU, colL color.RGBA) (joint, end model.Vec3) {
-		// Base downward direction is -uUp (for arms) or -tUp (for legs).
-		// Positive pitch swings limb forward (+fwd), roll swings outward (sideSign * right).
 		down := uUp.Neg()
 		dirU := down.Scale(math.Cos(pitch)).Add(uFwd.Scale(math.Sin(pitch)))
 		dirU = dirU.Scale(math.Cos(roll)).Add(uRight.Scale(sideSign * math.Sin(roll))).Normalize()
@@ -413,8 +447,8 @@ func (r *Renderer) drawThirdPersonPlayer(pl model.Player3D, tick uint64, isRemot
 		dirL = dirL.Scale(math.Cos(roll * 0.6)).Add(uRight.Scale(sideSign * math.Sin(roll * 0.6))).Normalize()
 		end = joint.Add(dirL.Scale(lowerLen))
 
-		p.AddCylinder(origin, joint, rUpper, rUpper*0.88, 5, colU, triDefault)
-		p.AddCylinder(joint, end, rLower, rLower*0.82, 5, colL, triDefault)
+		drawLimbSeg(origin, joint, rUpper, colU, triDefault)
+		drawLimbSeg(joint, end, rLower, colL, triDefault)
 		return joint, end
 	}
 
@@ -434,9 +468,9 @@ func (r *Renderer) drawThirdPersonPlayer(pl model.Player3D, tick uint64, isRemot
 	p.AddOrientedBox(rFoot.Add(tFwd.Scale(0.05)), model.Vec3{X: 0.075, Y: 0.06, Z: 0.13}, tRight, tUp, tFwd, limbDark, triDefault)
 
 	// 11. Equipped Weapon in right hand (and left gauntlet if PulseGauntlets).
-	r.drawWeaponModel3D(pl.ActiveWeapon(), rHand, uRight, uUp, uFwd, 0.85, triDefault)
+	r.drawWeaponModel3D(pl.ActiveWeapon(), rHand, uRight, uUp, uFwd, 0.88, triDefault)
 	if pl.ActiveWeapon() == model.WeaponPulseGauntlets {
-		r.drawWeaponModel3D(model.WeaponPulseGauntlets, lHand, uRight, uUp, uFwd, 0.85, triDefault)
+		r.drawWeaponModel3D(model.WeaponPulseGauntlets, lHand, uRight, uUp, uFwd, 0.88, triDefault)
 	}
 
 	// 12. Multi-segment Jiggle Scarf / Cape trailing behind neck driven by ScarfJiggle + velocity!
@@ -469,9 +503,7 @@ func (r *Renderer) drawThirdPersonPlayer(pl model.Player3D, tick uint64, isRemot
 		canopyPos := headPos.Add(up0.Scale(1.85))
 		canopyCol := rgba(76, 218, 255, 240)
 		canopyTrim := rgba(255, 212, 72, 255)
-		// 3-panel curved dome canopy.
 		p.AddOrientedBox(canopyPos, model.Vec3{X: 0.72, Y: 0.08, Z: 0.78}, right0, up0, fwd0, canopyCol, triDefault)
-		// Left & right angled wing panels.
 		wingLPos := canopyPos.Sub(right0.Scale(1.18)).Sub(up0.Scale(0.26))
 		wingRPos := canopyPos.Add(right0.Scale(1.18)).Sub(up0.Scale(0.26))
 		wUpL := up0.Scale(0.88).Sub(right0.Scale(0.47)).Normalize()
@@ -480,7 +512,6 @@ func (r *Renderer) drawThirdPersonPlayer(pl model.Player3D, tick uint64, isRemot
 		wRightR := right0.Scale(0.88).Sub(up0.Scale(0.47)).Normalize()
 		p.AddOrientedBox(wingLPos, model.Vec3{X: 0.58, Y: 0.07, Z: 0.72}, wRightL, wUpL, fwd0, canopyTrim, triDefault)
 		p.AddOrientedBox(wingRPos, model.Vec3{X: 0.58, Y: 0.07, Z: 0.72}, wRightR, wUpR, fwd0, canopyTrim, triDefault)
-		// 4 taut riser cables connecting canopy to raised hands.
 		p.AddBeam3D(lHand, wingLPos.Add(fwd0.Scale(0.45)), 0.02, rgba(225, 232, 240, 220), triUnlit)
 		p.AddBeam3D(lHand, wingLPos.Sub(fwd0.Scale(0.45)), 0.02, rgba(225, 232, 240, 220), triUnlit)
 		p.AddBeam3D(rHand, wingRPos.Add(fwd0.Scale(0.45)), 0.02, rgba(225, 232, 240, 220), triUnlit)
@@ -493,8 +524,8 @@ func (r *Renderer) drawThirdPersonPlayer(pl model.Player3D, tick uint64, isRemot
 	}
 }
 
-// drawFirstPersonViewmodel renders the stylized 3D right hand + active weapon (distinct geometry
-// for all 6 weapons) and left parkour hand during wall-climb / ledge-mantle / grapple / slide.
+// drawFirstPersonViewmodel renders the stylized 3D right hand + active sculpted .obj weapon
+// and left parkour hand during wall-climb / ledge-mantle / grapple / slide.
 func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 	pl := state.Player
 	if !pl.Alive || state.Camera.Blend > 0.15 {
@@ -503,23 +534,20 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 	p := r.pipe
 	fgFlags := triNoFog | triForeground
 
-	// Smooth stride head-bob + WeaponJiggle + recoil.
 	speedXZ := pl.Vel.HorizontalLen()
 	bobAmp := 0.0
 	if pl.Grounded && speedXZ > 0.8 {
-		bobAmp = clamp01(speedXZ/model.SprintSpeed) * 0.028
+		bobAmp = clamp01(speedXZ/model.SprintSpeed) * 0.024
 	}
 	bobX := math.Cos(pl.HeadBobPhase) * bobAmp
-	bobY := math.Abs(math.Sin(pl.HeadBobPhase)) * bobAmp * 1.1
+	bobY := math.Abs(math.Sin(pl.HeadBobPhase)) * bobAmp * 1.05
 
 	wj := pl.WeaponJiggle.Pos
-	recoilZ := -pl.RecoilPitch * 0.35
-	recoilY := pl.RecoilPitch * 0.18
+	recoilZ := -pl.RecoilPitch * 0.32
+	recoilY := pl.RecoilPitch * 0.16
 
-	// Drop weapon smoothly downward as camera blends toward 3rd-person.
 	blendDrop := (state.Camera.Blend / 0.15) * 0.45
 
-	// Melee slash arc transforms right hand dynamically across the viewport!
 	slashX, slashY, slashZ, slashYaw, slashRoll := 0.0, 0.0, 0.0, 0.0, 0.0
 	if pl.MeleeSwingTimer > 0 {
 		prog := clamp01(1.0 - pl.MeleeSwingTimer/0.26)
@@ -531,11 +559,10 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 		slashRoll = -0.85 * arc
 	}
 
-	// Build weapon local frame in world space from camera basis.
 	wPosView := model.Vec3{
-		X: 0.30 + bobX + wj.X*0.25 + slashX,
-		Y: -0.26 - bobY + wj.Y*0.25 + recoilY - blendDrop + slashY,
-		Z: 0.56 + wj.Z*0.25 + recoilZ + slashZ,
+		X: 0.30 + bobX + wj.X*0.24 + slashX,
+		Y: -0.25 - bobY + wj.Y*0.24 + recoilY - blendDrop + slashY,
+		Z: 0.56 + wj.Z*0.24 + recoilZ + slashZ,
 	}
 	wPos := p.ViewToWorld(wPosView)
 
@@ -551,11 +578,11 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 	p.AddCylinder(forearmStart, wPos.Sub(wFwd.Scale(0.04)), 0.055, 0.045, 5, rgba(64, 72, 86, 255), fgFlags)
 	p.AddOrientedBox(wPos.Sub(wFwd.Scale(0.03)), model.Vec3{X: 0.055, Y: 0.055, Z: 0.065}, wRight, wUp, wFwd, rgba(232, 238, 245, 255), fgFlags)
 
-	// Draw distinct 3D weapon geometry.
+	// Draw sculpted 3D weapon .obj mesh.
 	activeWeapon := pl.ActiveWeapon()
 	r.drawWeaponModel3D(activeWeapon, wPos, wRight, wUp, wFwd, 1.0, fgFlags)
 
-	// Glowing melee slash trail ribbon mid-swing!
+	// Glowing melee slash trail ribbon mid-swing.
 	if pl.MeleeSwingTimer > 0.05 {
 		trailStart := p.ViewToWorld(model.Vec3{X: 0.38, Y: 0.06, Z: 0.72})
 		trailMid := p.ViewToWorld(model.Vec3{X: 0.02, Y: -0.02, Z: 0.84})
@@ -568,7 +595,7 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 		p.AddBeam3D(trailMid, trailEnd, 0.022, trailCol, fgFlags|triUnlit)
 	}
 
-	// Dynamic Left Parkour Hand (visible during Wall-Climb, Ledge-Hang, Ledge-Mantle, Grapple, Slide, or PulseGauntlets!).
+	// Dynamic Left Parkour Hand.
 	showLeftHand := activeWeapon == model.WeaponPulseGauntlets ||
 		pl.WallClimbing || pl.LedgeGrabbing || pl.Mantling || pl.Grapple.Active || pl.Sliding ||
 		pl.AnimState == model.AnimWallRunLeft
@@ -577,12 +604,10 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 		ly := -0.24 - bobY*0.8 - blendDrop
 		lz := 0.54
 		if pl.WallClimbing {
-			// Alternating rapid climbing scramble!
 			sc := math.Sin(pl.AnimTime * 18.0)
 			ly = -0.05 + 0.16*sc
 			lz = 0.48 + 0.10*math.Cos(pl.AnimTime*18.0)
 		} else if pl.LedgeGrabbing || pl.Mantling {
-			// Both hands gripping/pushing the ledge!
 			ly = -0.02
 			if pl.Mantling {
 				ly -= clamp01(pl.MantleTimer/model.MantleDuration) * 0.22
@@ -606,7 +631,6 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 		}
 	}
 
-	// Overhead parachute riser straps when gliding in 1st-person!
 	if pl.ParachuteOpen {
 		strapCol := rgba(240, 212, 86, 235)
 		p.AddBeam3D(p.ViewToWorld(model.Vec3{X: -0.45, Y: 0.15, Z: 0.55}), p.ViewToWorld(model.Vec3{X: -0.26, Y: 0.48, Z: 0.65}), 0.014, strapCol, fgFlags|triUnlit)
@@ -614,61 +638,35 @@ func (r *Renderer) drawFirstPersonViewmodel(state *model.GameState3D) {
 	}
 }
 
-// drawWeaponModel3D renders distinct low-poly 3D geometry for all 3 Melee and 3 Ranged weapons.
+func weaponMeshSpec(id model.WeaponID) (meshName string, col color.RGBA, emissive, scaleMult float64) {
+	switch id {
+	case model.WeaponKineticBlade:
+		return "weapon_blade", rgba(84, 236, 255, 255), 0.35, 0.72
+	case model.WeaponGravityHammer:
+		return "weapon_hammer", rgba(196, 98, 255, 255), 0.28, 0.72
+	case model.WeaponPulseGauntlets:
+		return "weapon_gauntlet", rgba(245, 148, 48, 255), 0.26, 0.52
+	case model.WeaponScatterCannon:
+		return "weapon_scatter", rgba(236, 132, 62, 255), 0.18, 0.64
+	case model.WeaponRailCarbine:
+		return "weapon_rail", rgba(84, 214, 255, 255), 0.28, 0.78
+	default:
+		return "weapon_pistol", rgba(196, 214, 236, 255), 0.16, 0.56
+	}
+}
+
+// drawWeaponModel3D renders sculpted smooth Gouraud-shaded .obj geometry for all 6 weapons
+// (with graceful primitive fallback if a mesh is unavailable).
 func (r *Renderer) drawWeaponModel3D(id model.WeaponID, handPos, right, up, fwd model.Vec3, scale float64, flags triFlags) {
 	p := r.pipe
-	s := scale
-	dark := rgba(46, 52, 64, 255)
-	steel := rgba(196, 206, 220, 255)
-
-	switch id {
-	// --- 3 MELEE WEAPONS ---
-	case model.WeaponKineticBlade:
-		// Sleek glowing cyan energy katana blade + angled guard.
-		p.AddOrientedBox(handPos.Add(up.Scale(0.06*s)), model.Vec3{X: 0.025 * s, Y: 0.12 * s, Z: 0.025 * s}, right, up, fwd, dark, flags)
-		p.AddOrientedBox(handPos.Add(up.Scale(0.14*s)).Add(fwd.Scale(0.06*s)), model.Vec3{X: 0.065 * s, Y: 0.02 * s, Z: 0.065 * s}, right, up, fwd, rgba(245, 200, 62, 255), flags)
-		bladeDir := up.Scale(0.65).Add(fwd.Scale(0.76)).Normalize()
-		bladeUp := right.Cross(bladeDir).Normalize()
-		bladePos := handPos.Add(bladeDir.Scale(0.42 * s))
-		p.AddOrientedBox(bladePos, model.Vec3{X: 0.015 * s, Y: 0.042 * s, Z: 0.34 * s}, right, bladeUp, bladeDir, rgba(84, 238, 255, 255), flags|triUnlit)
-
-	case model.WeaponGravityHammer:
-		// Heavy shaft + massive glowing amethyst gravity head.
-		shaftTip := handPos.Add(up.Scale(0.32 * s)).Add(fwd.Scale(0.38 * s))
-		p.AddCylinder(handPos.Sub(up.Scale(0.14*s)), shaftTip, 0.026*s, 0.032*s, 5, dark, flags)
-		p.AddOrientedBox(shaftTip, model.Vec3{X: 0.16 * s, Y: 0.11 * s, Z: 0.11 * s}, right, up, fwd, steel, flags)
-		p.AddOrientedBox(shaftTip.Add(right.Scale(0.17*s)), model.Vec3{X: 0.03 * s, Y: 0.095 * s, Z: 0.095 * s}, right, up, fwd, rgba(196, 88, 255, 255), flags|triUnlit)
-		p.AddOrientedBox(shaftTip.Sub(right.Scale(0.17*s)), model.Vec3{X: 0.03 * s, Y: 0.095 * s, Z: 0.095 * s}, right, up, fwd, rgba(196, 88, 255, 255), flags|triUnlit)
-
-	case model.WeaponPulseGauntlets:
-		// Chunky armored knuckle gauntlet with glowing shockwave emitter ring.
-		gPos := handPos.Add(fwd.Scale(0.08 * s))
-		p.AddOrientedBox(gPos, model.Vec3{X: 0.082 * s, Y: 0.078 * s, Z: 0.11 * s}, right, up, fwd, rgba(238, 128, 42, 255), flags)
-		p.AddOrientedBox(gPos.Add(fwd.Scale(0.10*s)), model.Vec3{X: 0.072 * s, Y: 0.068 * s, Z: 0.028 * s}, right, up, fwd, rgba(255, 224, 96, 255), flags|triUnlit)
-
-	// --- 3 RANGED WEAPONS ---
-	case model.WeaponScatterCannon:
-		// Wide heavy double-barrel crystal scattergun.
-		body := handPos.Add(fwd.Scale(0.16 * s)).Add(up.Scale(0.04 * s))
-		p.AddOrientedBox(body, model.Vec3{X: 0.072 * s, Y: 0.068 * s, Z: 0.22 * s}, right, up, fwd, dark, flags)
-		p.AddOrientedBox(body.Add(fwd.Scale(0.16*s)).Add(right.Scale(0.032*s)), model.Vec3{X: 0.026 * s, Y: 0.026 * s, Z: 0.14 * s}, right, up, fwd, steel, flags)
-		p.AddOrientedBox(body.Add(fwd.Scale(0.16*s)).Sub(right.Scale(0.032*s)), model.Vec3{X: 0.026 * s, Y: 0.026 * s, Z: 0.14 * s}, right, up, fwd, steel, flags)
-		p.AddOrientedBox(body.Add(up.Scale(0.07*s)), model.Vec3{X: 0.045 * s, Y: 0.018 * s, Z: 0.16 * s}, right, up, fwd, rgba(255, 136, 48, 255), flags|triUnlit)
-
-	case model.WeaponRailCarbine:
-		// Long sleek sniper-railgun with twin glowing magnetic rails.
-		body := handPos.Add(fwd.Scale(0.24 * s)).Add(up.Scale(0.05 * s))
-		p.AddOrientedBox(body, model.Vec3{X: 0.042 * s, Y: 0.058 * s, Z: 0.30 * s}, right, up, fwd, dark, flags)
-		railBase := body.Add(fwd.Scale(0.26 * s))
-		p.AddOrientedBox(railBase.Add(up.Scale(0.028*s)), model.Vec3{X: 0.018 * s, Y: 0.016 * s, Z: 0.22 * s}, right, up, fwd, steel, flags)
-		p.AddOrientedBox(railBase.Sub(up.Scale(0.028*s)), model.Vec3{X: 0.018 * s, Y: 0.016 * s, Z: 0.22 * s}, right, up, fwd, steel, flags)
-		p.AddBeam3D(body, railBase.Add(fwd.Scale(0.20*s)), 0.014*s, rgba(76, 232, 255, 255), flags|triUnlit)
-
-	default:
-		// WeaponShardPistol (default starter): crisp SUPERHOT-style angled crystal pistol.
-		body := handPos.Add(fwd.Scale(0.12 * s)).Add(up.Scale(0.05 * s))
-		p.AddOrientedBox(handPos, model.Vec3{X: 0.030 * s, Y: 0.075 * s, Z: 0.038 * s}, right, up, fwd, dark, flags)
-		p.AddOrientedBox(body, model.Vec3{X: 0.034 * s, Y: 0.048 * s, Z: 0.16 * s}, right, up, fwd, steel, flags)
-		p.AddOrientedBox(body.Add(up.Scale(0.052*s)), model.Vec3{X: 0.022 * s, Y: 0.014 * s, Z: 0.14 * s}, right, up, fwd, rgba(64, 224, 255, 255), flags|triUnlit)
+	meshName, col, emissive, mult := weaponMeshSpec(id)
+	if mesh, ok := assets.GetMesh(meshName); ok && mesh != nil {
+		sc := scale * mult
+		p.AddMeshBasisFlags(mesh, handPos, model.Vec3{X: sc, Y: sc, Z: sc}, right, up, fwd, col, emissive, flags)
+		return
 	}
+
+	// Fallback primitive if .obj asset is absent.
+	s := scale
+	p.AddOrientedBox(handPos.Add(fwd.Scale(0.18*s)), model.Vec3{X: 0.04 * s, Y: 0.05 * s, Z: 0.22 * s}, right, up, fwd, col, flags)
 }

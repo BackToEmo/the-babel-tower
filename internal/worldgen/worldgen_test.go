@@ -240,9 +240,26 @@ func TestInteractablesAndEconomyInvariants(t *testing.T) {
 		room := gen.GenerateFloor(floor, 2026, r)
 		reachable := ReachablePlatformIDs(room)
 
-		// 1. Slot Machines: at least 1 per floor on a reachable, stationary, non-start, non-moving platform.
-		if len(room.SlotMachines) < 1 {
-			t.Fatalf("floor=%d: expected at least 1 SlotMachine, got 0", floor)
+		// 0. Lava pacing uses model.LavaGraceForFloor and model.LavaSpeedForFloor.
+		if math.Abs(room.LavaGraceTimer-model.LavaGraceForFloor(floor)) > 1e-6 {
+			t.Fatalf("floor=%d: LavaGraceTimer=%v want %v", floor, room.LavaGraceTimer, model.LavaGraceForFloor(floor))
+		}
+		wantLavaSpeed := model.LavaSpeedForFloor(floor)
+		if room.IsBossFloor {
+			wantLavaSpeed *= model.BossLavaSpeedMult
+		}
+		if math.Abs(room.LavaSpeed-wantLavaSpeed) > 1e-6 {
+			t.Fatalf("floor=%d: LavaSpeed=%v want %v", floor, room.LavaSpeed, wantLavaSpeed)
+		}
+
+		// No extra free ItemDrop3D pedestals spammed on floors (loot focused on 2 chests + 1 slot + 1 idol + coins).
+		if len(room.Items) != 0 {
+			t.Fatalf("floor=%d: expected 0 free ItemDrop3D pedestals, got %d", floor, len(room.Items))
+		}
+
+		// 1. Slot Machines: EXACTLY 1 per floor with MaxUses == 3 on a reachable, stationary, non-start, non-moving platform.
+		if len(room.SlotMachines) != model.SlotsPerFloor {
+			t.Fatalf("floor=%d: expected exactly %d SlotMachine, got %d", floor, model.SlotsPerFloor, len(room.SlotMachines))
 		}
 		for _, sm := range room.SlotMachines {
 			if math.Abs(sm.Pos.X) > room.HalfWidth || math.Abs(sm.Pos.Z) > room.HalfWidth || sm.Pos.Y <= 0 || sm.Pos.Y >= room.Height {
@@ -250,6 +267,9 @@ func TestInteractablesAndEconomyInvariants(t *testing.T) {
 			}
 			if sm.CurrentBet() != model.SlotBetTiers[0] {
 				t.Fatalf("floor=%d: unexpected initial SlotMachine bet %d", floor, sm.CurrentBet())
+			}
+			if sm.MaxUses != model.SlotMaxUses || sm.UsesRemaining() != model.SlotMaxUses {
+				t.Fatalf("floor=%d: SlotMachine MaxUses=%d UsesRemaining=%d, want %d", floor, sm.MaxUses, sm.UsesRemaining(), model.SlotMaxUses)
 			}
 			host, ok := findSupportingPlatform(room, sm.Pos)
 			if !ok {
@@ -263,9 +283,9 @@ func TestInteractablesAndEconomyInvariants(t *testing.T) {
 			}
 		}
 
-		// 2. Parkour Idols: 1-2 per floor on valid stationary non-start platforms.
-		if len(room.Idols) < 1 || len(room.Idols) > 2 {
-			t.Fatalf("floor=%d: expected 1..2 ParkourIdols, got %d", floor, len(room.Idols))
+		// 2. Parkour Idols: EXACTLY 1 per floor on a valid reachable stationary non-start platform.
+		if len(room.Idols) != model.IdolsPerFloor {
+			t.Fatalf("floor=%d: expected exactly %d ParkourIdol, got %d", floor, model.IdolsPerFloor, len(room.Idols))
 		}
 		for _, idol := range room.Idols {
 			host, ok := findSupportingPlatform(room, idol.Pos)
@@ -280,9 +300,9 @@ func TestInteractablesAndEconomyInvariants(t *testing.T) {
 			}
 		}
 
-		// 3. Loot Chests: >=1 per floor, never on moving/start, Rare+ on milestone/boss floors.
-		if len(room.Chests) < 1 {
-			t.Fatalf("floor=%d: expected at least 1 LootChest, got 0", floor)
+		// 3. Loot Chests: EXACTLY 2 per floor, never on moving/start, Rare+ on milestone/boss floors.
+		if len(room.Chests) != model.ChestsPerFloor {
+			t.Fatalf("floor=%d: expected exactly %d LootChests, got %d", floor, model.ChestsPerFloor, len(room.Chests))
 		}
 		hasRarePlus := false
 		for _, ch := range room.Chests {
@@ -618,4 +638,199 @@ func TestUniqueIDsAndFirstAttemptReachability(t *testing.T) {
 		t.Fatalf("expected >=98/100 floors to pass BFS validation on attempt 0, got %d/100", firstAttemptPasses)
 	}
 }
+
+func TestObstaclesDiversityBoundsAndScaling(t *testing.T) {
+	gen := NewGenerator()
+	roller := stubRoller{}
+
+	seenTypes := make(map[model.ObstacleType]int)
+	var earlySum, lateSum, earlyCount, lateCount int
+
+	for floor := 1; floor <= model.TotalFloors; floor++ {
+		room := gen.GenerateFloor(floor, 20261226, roller)
+
+		if len(room.Obstacles) == 0 {
+			t.Fatalf("floor=%d: expected obstacles to spawn, got 0", floor)
+		}
+
+		// Verify floor-depth scaling ranges.
+		if !room.IsBossFloor && floor <= 10 {
+			if len(room.Obstacles) < 2 || len(room.Obstacles) > 3 {
+				t.Fatalf("floor=%d: expected 2..3 obstacles on early floor, got %d", floor, len(room.Obstacles))
+			}
+			earlySum += len(room.Obstacles)
+			earlyCount++
+		}
+		if !room.IsBossFloor && floor >= 80 {
+			if len(room.Obstacles) < 10 || len(room.Obstacles) > 14 {
+				t.Fatalf("floor=%d: expected 10..14 obstacles on late floor, got %d", floor, len(room.Obstacles))
+			}
+			lateSum += len(room.Obstacles)
+			lateCount++
+		}
+
+		obsIDs := make(map[int]bool, len(room.Obstacles))
+		for _, obs := range room.Obstacles {
+			if obs.ID <= 0 || obsIDs[obs.ID] {
+				t.Fatalf("floor=%d: invalid or duplicate Obstacle3D.ID=%d", floor, obs.ID)
+			}
+			obsIDs[obs.ID] = true
+			seenTypes[obs.Type]++
+
+			// Never place damaging/blocking obstacles on Start Platform (Y < 10m).
+			if obs.Anchor.Y < 10.0 || obs.Pos.Y < 10.0 {
+				t.Fatalf("floor=%d obsID=%d type=%v: placed too low (Anchor.Y=%v Pos.Y=%v < 10m)",
+					floor, obs.ID, obs.Type, obs.Anchor.Y, obs.Pos.Y)
+			}
+			// Must stay inside 48m × 48m shaft bounds and below RoomHeight.
+			if math.Abs(obs.Anchor.X) > room.HalfWidth || math.Abs(obs.Anchor.Z) > room.HalfWidth ||
+				math.Abs(obs.Pos.X) > room.HalfWidth || math.Abs(obs.Pos.Z) > room.HalfWidth ||
+				obs.Anchor.Y > room.Height || obs.Pos.Y > room.Height {
+				t.Fatalf("floor=%d obsID=%d type=%v: out of shaft bounds Anchor=%+v Pos=%+v",
+					floor, obs.ID, obs.Type, obs.Anchor, obs.Pos)
+			}
+			// Never overlap ExitPortal.
+			minPortalClear := room.ExitPortal.Radius + 2.0
+			if obs.Anchor.Dist(room.ExitPortal.Pos) < minPortalClear || obs.Pos.Dist(room.ExitPortal.Pos) < minPortalClear {
+				t.Fatalf("floor=%d obsID=%d type=%v: overlaps ExitPortal at %+v", floor, obs.ID, obs.Type, room.ExitPortal.Pos)
+			}
+		}
+	}
+
+	allObsTypes := []model.ObstacleType{
+		model.ObstaclePendulum,
+		model.ObstacleSweeper,
+		model.ObstacleLaserGate,
+		model.ObstacleUpdraft,
+		model.ObstacleBumper,
+	}
+	for _, ot := range allObsTypes {
+		if seenTypes[ot] == 0 {
+			t.Errorf("ObstacleType %v (%s) never spawned across floors 1..100", ot, ot.NameIT())
+		}
+	}
+
+	avgEarly := float64(earlySum) / float64(earlyCount)
+	avgLate := float64(lateSum) / float64(lateCount)
+	if avgLate < avgEarly*3.0 {
+		t.Fatalf("obstacle count did not scale cleanly with floor depth: earlyAvg=%.2f lateAvg=%.2f", avgEarly, avgLate)
+	}
+}
+
+func TestPlatformSizeVarietyProgressiveDifficultyAnd48mShaft(t *testing.T) {
+	gen := NewGenerator()
+	roller := stubRoller{}
+
+	var earlyAvgArea, lateAvgArea float64
+	var earlyFloors, lateFloors int
+	var beyondOldShaft int
+	var totalTerraces, totalMediums, totalBridges, totalStones int
+
+	for floor := 1; floor <= model.TotalFloors; floor++ {
+		room := gen.GenerateFloor(floor, 77777, roller)
+
+		// Early floors (1-15) must stay relaxed: 2-3 enemies max.
+		if !room.IsBossFloor && floor <= 15 {
+			if len(room.Enemies) < 2 || len(room.Enemies) > 3 {
+				t.Fatalf("floor=%d: expected 2..3 enemies on early floor 1-15, got %d", floor, len(room.Enemies))
+			}
+		}
+		if !room.IsBossFloor && floor >= 80 {
+			if len(room.Enemies) < 10 {
+				t.Fatalf("floor=%d: expected >=10 enemies on late floor 80-100, got %d", floor, len(room.Enemies))
+			}
+		}
+
+		var minArea, maxArea float64
+		minArea = math.Inf(1)
+		var spineAreaSum float64
+		var spineCount int
+		classesSeen := make(map[string]bool)
+
+		for _, p := range room.Platforms {
+			if math.Abs(p.Bounds.Center().X) > 15.0 || math.Abs(p.Bounds.Center().Z) > 15.0 {
+				beyondOldShaft++
+			}
+			if !p.OnMainPath || p.ID == 1 {
+				continue
+			}
+			sz := p.Bounds.Size()
+			area := sz.X * sz.Z
+			spineAreaSum += area
+			spineCount++
+			if area < minArea {
+				minArea = area
+			}
+			if area > maxArea {
+				maxArea = area
+			}
+
+			minDim := math.Min(sz.X, sz.Z)
+			maxDim := math.Max(sz.X, sz.Z)
+			switch {
+			case maxDim >= 6.5 && minDim <= 2.55:
+				classesSeen["bridge"] = true
+				totalBridges++
+			case minDim >= 6.4:
+				classesSeen["terrace"] = true
+				totalTerraces++
+			case maxDim <= 3.15:
+				classesSeen["stone"] = true
+				totalStones++
+			default:
+				classesSeen["medium"] = true
+				totalMediums++
+			}
+		}
+
+		// Every floor must show genuine platform size variety (at least 3 distinct size classes and wide area spread).
+		if len(classesSeen) < 3 {
+			t.Fatalf("floor=%d: insufficient platform size variety (classes=%v)", floor, classesSeen)
+		}
+		if maxArea/math.Max(0.1, minArea) < 2.2 {
+			t.Fatalf("floor=%d: platform footprints too uniform (minArea=%.2f maxArea=%.2f)", floor, minArea, maxArea)
+		}
+
+		avgArea := spineAreaSum / float64(spineCount)
+		if !room.IsBossFloor && floor <= 15 {
+			earlyAvgArea += avgArea
+			earlyFloors++
+		}
+		if !room.IsBossFloor && floor >= 75 {
+			lateAvgArea += avgArea
+			lateFloors++
+		}
+	}
+
+	if totalTerraces == 0 || totalMediums == 0 || totalBridges == 0 || totalStones == 0 {
+		t.Fatalf("expected all 4 platform silhouettes across tower: terraces=%d mediums=%d bridges=%d stones=%d",
+			totalTerraces, totalMediums, totalBridges, totalStones)
+	}
+	if earlyAvgArea/float64(earlyFloors) <= lateAvgArea/float64(lateFloors) {
+		t.Fatalf("early floors should have wider average platforms than late floors: early=%.2f late=%.2f",
+			earlyAvgArea/float64(earlyFloors), lateAvgArea/float64(lateFloors))
+	}
+	if beyondOldShaft < 200 {
+		t.Fatalf("expected platforms to actively utilize the 48m × 48m shaft beyond ±15m, got only %d placements", beyondOldShaft)
+	}
+}
+
+func TestValidatorV2PhysicsReach(t *testing.T) {
+	// With Gravity=20.0, JumpVel=10.6 -> MaxJumpHeight = 112.36 / 40 = 2.809m.
+	gotH := MaxJumpHeight()
+	if math.Abs(gotH-2.809) > 0.01 {
+		t.Fatalf("MaxJumpHeight()=%v want ~2.809m for Gravity=20.0 JumpVel=10.6", gotH)
+	}
+	// SafeVerticalStep (2.30m) must remain comfortably reachable.
+	gapAtMaxStep := SafeHorizontalGap3D(model.SafeVerticalStep)
+	if gapAtMaxStep < 3.0 || gapAtMaxStep > model.SafeHorizontalGap {
+		t.Fatalf("SafeHorizontalGap3D(SafeVerticalStep)=%v out of expected [3.0, %v]", gapAtMaxStep, model.SafeHorizontalGap)
+	}
+	// Flat jump safe gap with WalkSpeed=6.4 should be ~4.88m.
+	gapFlat := SafeHorizontalGap3D(0)
+	if gapFlat < 4.5 || gapFlat > model.SafeHorizontalGap {
+		t.Fatalf("SafeHorizontalGap3D(0)=%v out of expected [4.5, %v]", gapFlat, model.SafeHorizontalGap)
+	}
+}
+
 

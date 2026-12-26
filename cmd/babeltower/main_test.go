@@ -8,10 +8,109 @@ import (
 	"the-babel-tower/internal/model"
 )
 
+// findMenuButtonCenter scans the logical viewport using g.renderer.MenuButtonAt to locate
+// the clickable coordinates of button targetIdx without hardcoding pixel layouts.
+func findMenuButtonCenter(t *testing.T, g *Game, targetIdx int) (float64, float64) {
+	t.Helper()
+	var sumX, sumY float64
+	var count int
+	for y := 0; y < model.ScreenHeight; y += 8 {
+		for x := 0; x < model.ScreenWidth; x += 8 {
+			if g.renderer.MenuButtonAt(float64(x), float64(y), g.state) == targetIdx {
+				sumX += float64(x)
+				sumY += float64(y)
+				count++
+			}
+		}
+	}
+	if count == 0 {
+		t.Fatalf("could not find menu button %d for phase=%v screen=%v", targetIdx, g.state.Phase, g.state.MenuScreen)
+	}
+	return sumX / float64(count), sumY / float64(count)
+}
+
+func TestHomePageAndMouseMenuNavigation(t *testing.T) {
+	g := NewHeadlessGame()
+
+	// 1. Starts in PhaseTitle / MenuMain with a pre-generated live preview Floor 1 room.
+	if g.state.Phase != model.PhaseTitle || g.state.MenuScreen != model.MenuMain {
+		t.Fatalf("expected initial PhaseTitle/MenuMain, got phase=%v screen=%v", g.state.Phase, g.state.MenuScreen)
+	}
+	if g.state.Room == nil || g.state.Room.Floor != 1 || g.state.Room.HalfWidth != model.RoomHalfWidth {
+		t.Fatalf("expected pre-generated 48m preview Floor 1, got room=%v", g.state.Room)
+	}
+	if g.mouseCaptured {
+		t.Fatal("cursor must not be captured on Home Page")
+	}
+
+	// Hover & click COMANDI (1) -> MenuControls -> INDIETRO (0) -> MenuMain.
+	cx, cy := findMenuButtonCenter(t, g, 1)
+	g.StepWithInput(model.InputState3D{MouseX: cx, MouseY: cy})
+	if g.state.MenuHoveredBtn != 1 {
+		t.Fatalf("expected MenuHoveredBtn=1 on COMANDI hover, got %d", g.state.MenuHoveredBtn)
+	}
+	g.StepWithInput(model.InputState3D{MouseX: cx, MouseY: cy, MouseLeftPressed: true})
+	if g.state.Phase != model.PhaseTitle || g.state.MenuScreen != model.MenuControls {
+		t.Fatalf("expected MenuControls after clicking COMANDI, got phase=%v screen=%v", g.state.Phase, g.state.MenuScreen)
+	}
+
+	bx, by := findMenuButtonCenter(t, g, 0)
+	g.StepWithInput(model.InputState3D{MouseX: bx, MouseY: by, MouseLeftPressed: true})
+	if g.state.MenuScreen != model.MenuMain {
+		t.Fatalf("expected MenuMain after clicking INDIETRO, got %v", g.state.MenuScreen)
+	}
+
+	// Click COMPENDIO OGGETTI (2) -> MenuCompendium -> Esc (PausePressed) -> MenuMain.
+	ox, oy := findMenuButtonCenter(t, g, 2)
+	g.StepWithInput(model.InputState3D{MouseX: ox, MouseY: oy, MouseLeftPressed: true})
+	if g.state.MenuScreen != model.MenuCompendium {
+		t.Fatalf("expected MenuCompendium after clicking COMPENDIO OGGETTI, got %v", g.state.MenuScreen)
+	}
+	g.StepWithInput(model.InputState3D{PausePressed: true})
+	if g.state.MenuScreen != model.MenuMain {
+		t.Fatalf("expected MenuMain after Esc in MenuCompendium, got %v", g.state.MenuScreen)
+	}
+
+	// Click GIOCA (0) -> PhasePlaying.
+	px, py := findMenuButtonCenter(t, g, 0)
+	g.StepWithInput(model.InputState3D{MouseX: px, MouseY: py, MouseLeftPressed: true})
+	if g.state.Phase != model.PhasePlaying {
+		t.Fatalf("expected PhasePlaying after clicking GIOCA, got %v", g.state.Phase)
+	}
+
+	// Pause -> click RIPRENDI (0) -> Pause -> click MENU PRINCIPALE (2) -> PhaseTitle / MenuMain.
+	g.StepWithInput(model.InputState3D{PausePressed: true})
+	if g.state.Phase != model.PhasePaused {
+		t.Fatalf("expected PhasePaused, got %v", g.state.Phase)
+	}
+	rx, ry := findMenuButtonCenter(t, g, 0)
+	g.StepWithInput(model.InputState3D{MouseX: rx, MouseY: ry, MouseLeftPressed: true})
+	if g.state.Phase != model.PhasePlaying {
+		t.Fatalf("expected PhasePlaying after clicking RIPRENDI, got %v", g.state.Phase)
+	}
+	g.StepWithInput(model.InputState3D{PausePressed: true})
+	mx, my := findMenuButtonCenter(t, g, 2)
+	g.StepWithInput(model.InputState3D{MouseX: mx, MouseY: my, MouseLeftPressed: true})
+	if g.state.Phase != model.PhaseTitle || g.state.MenuScreen != model.MenuMain || g.state.Room == nil {
+		t.Fatalf("expected PhaseTitle/MenuMain with preview room after MENU PRINCIPALE, got phase=%v screen=%v room=%v",
+			g.state.Phase, g.state.MenuScreen, g.state.Room)
+	}
+
+	// Click ESCI (3) -> QuitRequested = true.
+	qx, qy := findMenuButtonCenter(t, g, 3)
+	g.StepWithInput(model.InputState3D{MouseX: qx, MouseY: qy, MouseLeftPressed: true})
+	if !g.state.QuitRequested {
+		t.Fatal("expected QuitRequested=true after clicking ESCI")
+	}
+}
+
 func TestFull3DGameLoopLifecycle(t *testing.T) {
 	g := NewHeadlessGame()
 	if g.state.Phase != model.PhaseTitle {
 		t.Fatalf("expected initial phase PhaseTitle, got %v", g.state.Phase)
+	}
+	if g.state.Room == nil {
+		t.Fatal("expected pre-generated preview room on PhaseTitle")
 	}
 
 	// 1. Title -> Play via ConfirmPressed, then re-seed deterministically so the lifecycle test never flakes.
@@ -22,6 +121,16 @@ func TestFull3DGameLoopLifecycle(t *testing.T) {
 	g.startNewRunWithSeed(424242)
 	if g.state.FloorNumber != 1 || g.state.Room == nil {
 		t.Fatalf("expected Floor 1 room initialized, got floor=%d room=%v", g.state.FloorNumber, g.state.Room)
+	}
+	if g.state.Room.HalfWidth != model.RoomHalfWidth || model.RoomHalfWidth != 24.0 {
+		t.Fatalf("expected v2 RoomHalfWidth=24.0, got room=%.1f const=%.1f", g.state.Room.HalfWidth, model.RoomHalfWidth)
+	}
+	if len(g.state.Room.Chests) != model.ChestsPerFloor || len(g.state.Room.SlotMachines) != model.SlotsPerFloor || len(g.state.Room.Idols) != model.IdolsPerFloor {
+		t.Fatalf("expected v2 economy (2 chests, 1 slot, 1 idol), got chests=%d slots=%d idols=%d",
+			len(g.state.Room.Chests), len(g.state.Room.SlotMachines), len(g.state.Room.Idols))
+	}
+	if len(g.state.Room.Obstacles) == 0 {
+		t.Fatal("expected v2 dynamic 3D obstacles to be populated on Floor 1")
 	}
 
 	// 2. 3D movement, jumping, smooth wall-climb stamina check, and V toggle 1st <-> 3rd person.
@@ -103,7 +212,7 @@ func TestFull3DGameLoopLifecycle(t *testing.T) {
 		}
 	}
 
-	// 5. Interact with Loot Chest, Slot Machine (bet cycle + spin), and Parkour Idol.
+	// 5. Interact with Loot Chest, Slot Machine (bet cycle + 3-try limit), and Parkour Idol.
 	g.state.Player.Coins = 500
 	if len(g.state.Room.Chests) > 0 {
 		ch := &g.state.Room.Chests[0]
@@ -124,10 +233,35 @@ func TestFull3DGameLoopLifecycle(t *testing.T) {
 		if sm.SelectedTier != 1 || sm.CurrentBet() != 50 {
 			t.Fatalf("expected SlotMachine bet tier 1 (50), got tier=%d bet=%d", sm.SelectedTier, sm.CurrentBet())
 		}
-		coinsBefore := g.state.Player.Coins
+		for try := 1; try <= model.SlotMaxUses; try++ {
+			for wait := 0; wait < 120 && sm.SpinTimer > 0; wait++ {
+				g.state.Player.Pos = sm.Pos.Add(model.Vec3{Z: 1.4})
+				g.state.Player.Vel = model.Vec3{}
+				g.StepWithInput(model.InputState3D{})
+			}
+			coinsBefore := g.state.Player.Coins
+			g.state.Player.Pos = sm.Pos.Add(model.Vec3{Z: 1.4})
+			g.state.Player.Vel = model.Vec3{}
+			g.StepWithInput(model.InputState3D{InteractPressed: true})
+			if sm.Uses != try || g.state.Player.Coins >= coinsBefore {
+				t.Fatalf("try %d: expected SlotMachine spin to deduct coins and increment uses (uses=%d coins=%d->%d)", try, sm.Uses, coinsBefore, g.state.Player.Coins)
+			}
+		}
+		if !sm.Exhausted() || sm.UsesRemaining() != 0 {
+			t.Fatalf("expected SlotMachine exhausted after %d tries, uses=%d rem=%d", model.SlotMaxUses, sm.Uses, sm.UsesRemaining())
+		}
+		// 4th attempt after cooldown must be rejected with no coin deduction.
+		for wait := 0; wait < 120 && sm.SpinTimer > 0; wait++ {
+			g.state.Player.Pos = sm.Pos.Add(model.Vec3{Z: 1.4})
+			g.state.Player.Vel = model.Vec3{}
+			g.StepWithInput(model.InputState3D{})
+		}
+		coinsAfterExhaust := g.state.Player.Coins
+		g.state.Player.Pos = sm.Pos.Add(model.Vec3{Z: 1.4})
+		g.state.Player.Vel = model.Vec3{}
 		g.StepWithInput(model.InputState3D{InteractPressed: true})
-		if sm.Uses < 1 || g.state.Player.Coins >= coinsBefore {
-			t.Fatalf("expected SlotMachine spin to deduct coins and increment uses (uses=%d coins=%d->%d)", sm.Uses, coinsBefore, g.state.Player.Coins)
+		if g.state.Player.Coins != coinsAfterExhaust || sm.Uses != model.SlotMaxUses {
+			t.Fatalf("expected 4th slot spin rejected, coins=%d->%d uses=%d", coinsAfterExhaust, g.state.Player.Coins, sm.Uses)
 		}
 	}
 	if len(g.state.Room.Idols) > 0 {

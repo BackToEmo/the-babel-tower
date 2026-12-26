@@ -157,7 +157,7 @@ func (bs *BossSystem) SpawnBossForFloor(floor int, seed int64) *model.Boss3D {
 		HP:             maxHP,
 		MaxHP:          maxHP,
 		State:          model.EnemyPatrol,
-		AttackCooldown: 1.2,
+		AttackCooldown: 1.6,
 		Jiggle:         model.NewJiggleSpring(110.0, 7.0, 0.55),
 		CoinReward:     coins,
 	}
@@ -346,17 +346,17 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 	player := &state.Player
 	toPlayer := player.Pos.Sub(boss.Pos)
 	horizDist := toPlayer.HorizontalLen()
-	phaseSpeed := 1.0 + 0.18*float64(boss.Phase-1)
+	phaseSpeed := 1.0 + 0.15*float64(boss.Phase-1)
 
 	switch boss.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
 		boss.State = model.EnemyPatrol
 		if player.Alive {
-			boss.Yaw = turnYawToward(boss.Yaw, yawToward(boss.Pos, player.Pos), 3.2*dt)
+			boss.Yaw = turnYawToward(boss.Yaw, yawToward(boss.Pos, player.Pos), 3.0*dt)
 			// Lumber steadily toward player on arena platforms.
 			dir := toPlayer.Horizontal().Normalize()
-			boss.Vel.X = model.LerpFloat(boss.Vel.X, dir.X*3.4*phaseSpeed, math.Min(1.0, 5.0*dt))
-			boss.Vel.Z = model.LerpFloat(boss.Vel.Z, dir.Z*3.4*phaseSpeed, math.Min(1.0, 5.0*dt))
+			boss.Vel.X = model.LerpFloat(boss.Vel.X, dir.X*3.2*phaseSpeed, math.Min(1.0, 5.0*dt))
+			boss.Vel.Z = model.LerpFloat(boss.Vel.Z, dir.Z*3.2*phaseSpeed, math.Min(1.0, 5.0*dt))
 
 			if boss.AttackCooldown <= 0 {
 				// Cycle through all 3 signature attacks so every move gets showcased.
@@ -377,13 +377,13 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 
 				switch atk {
 				case colossusAtkShockwave:
-					boss.StateTimer = 0.70 / phaseSpeed
+					boss.StateTimer = 0.95 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: 7.5})
 				case colossusAtkCharge:
-					boss.StateTimer = 0.65 / phaseSpeed
+					boss.StateTimer = 0.90 / phaseSpeed
 					boss.Jiggle.AddImpulse(rt.attackDir.Neg().Scale(6.0))
 				case colossusAtkBoulder:
-					boss.StateTimer = 0.55 / phaseSpeed
+					boss.StateTimer = 0.85 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: 5.0})
 				}
 				state.QueueSoundAt(model.SoundBossRoar, boss.Pos, 0.9, 0.85)
@@ -393,7 +393,7 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 	case model.EnemyTelegraph:
 		boss.Vel.X *= math.Exp(-10.0 * dt)
 		boss.Vel.Z *= math.Exp(-10.0 * dt)
-		if player.Alive && boss.StateTimer > 0.15 {
+		if player.Alive && boss.StateTimer > 0.24 {
 			boss.Yaw = yawToward(boss.Pos, player.Pos)
 			dir := player.Pos.Sub(boss.Pos).Horizontal()
 			if !dir.ApproxZero() {
@@ -408,11 +408,11 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 			case colossusAtkShockwave:
 				boss.StateTimer = 0.35
 			case colossusAtkCharge:
-				boss.StateTimer = 0.95
+				boss.StateTimer = 1.25
 				boss.Jiggle.AddImpulse(rt.attackDir.Scale(8.0))
 				state.QueueSoundAt(model.SoundDash, boss.Pos, 1.0, 0.65)
 			case colossusAtkBoulder:
-				boss.StateTimer = 0.30
+				boss.StateTimer = 0.32
 			}
 		}
 
@@ -425,25 +425,25 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 				boss.Jiggle.AddImpulse(model.Vec3{Y: -10.5})
 				state.TriggerShake(0.30, 0.35)
 				state.QueueSoundAt(model.SoundBounce, boss.Pos, 1.0, 0.52)
-				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 0.3}), 9.5, 24, color.RGBA{R: 245, G: 130, B: 52, A: 255})
+				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 0.3}), 10.5, 24, color.RGBA{R: 245, G: 130, B: 52, A: 255})
 
 				// Grounded shockwave: jump/mantle over (> 1.8m above boss feet) to dodge!
 				if player.Alive {
 					delta := player.Pos.Sub(boss.Pos)
-					if delta.HorizontalLen() <= 9.5 && delta.Y >= -2.0 && delta.Y <= 1.8 {
-						applyPlayerHit(state, 24.0, delta.Horizontal(), 17.5, 4.5, boss.Pos, boss.Name)
+					if delta.HorizontalLen() <= 10.5 && delta.Y >= -2.0 && delta.Y <= 1.8 {
+						applyPlayerHit(state, 22.0, delta.Horizontal(), 15.0, 4.0, boss.Pos, boss.Name)
 					}
 				}
 			}
 
 		case colossusAtkCharge:
-			boss.Vel.X = rt.attackDir.X * 15.5 * phaseSpeed
-			boss.Vel.Z = rt.attackDir.Z * 15.5 * phaseSpeed
+			boss.Vel.X = rt.attackDir.X * 14.0 * phaseSpeed
+			boss.Vel.Z = rt.attackDir.Z * 14.0 * phaseSpeed
 			boss.Yaw = yawToward(boss.Pos, boss.Pos.Add(rt.attackDir))
 
 			if !rt.hitApplied && player.Alive && boss.Bounds().Expand(0.35).Intersects(player.Bounds()) {
 				rt.hitApplied = true
-				applyPlayerHit(state, 28.0, rt.attackDir, 20.5, 5.5, boss.Pos, boss.Name)
+				applyPlayerHit(state, 26.0, rt.attackDir, 17.5, 4.5, boss.Pos, boss.Name)
 			}
 
 			// Check pillar / shaft wall slam -> vulnerable stun!
@@ -486,8 +486,8 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 					spawnEnemyProjectile(
 						state, -100-int(boss.BossType),
 						origin.Add(dir.Scale(boss.Radius+0.4)),
-						dir.Scale(22.0),
-						0.65, 20.0, 16.0, 6.0, 3.5,
+						dir.Scale(16.5),
+						0.65, 18.0, 13.5, 4.5, 4.2,
 						color.RGBA{R: 214, G: 132, B: 78, A: 255},
 					)
 				}
@@ -498,8 +498,8 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 
 		if boss.StateTimer <= 0 {
 			boss.State = model.EnemyRecover
-			boss.StateTimer = 0.85 / phaseSpeed
-			boss.AttackCooldown = 1.35 / phaseSpeed
+			boss.StateTimer = 0.95 / phaseSpeed
+			boss.AttackCooldown = 1.65 / phaseSpeed
 		}
 
 	case model.EnemyRecover:
@@ -522,21 +522,23 @@ func (bs *BossSystem) updateStoneColossus(state *model.GameState3D, boss *model.
 func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Boss3D, rt *bossRuntime, dt float64) {
 	room := state.Room
 	player := &state.Player
-	phaseSpeed := 1.0 + 0.20*float64(boss.Phase-1)
-	rt.orbitAngle += dt * 1.15 * phaseSpeed
+	halfW := effectiveRoomHalfWidth(room)
+	orbitRadius := math.Min(halfW*0.55, 13.5)
+	phaseSpeed := 1.0 + 0.16*float64(boss.Phase-1)
+	rt.orbitAngle += dt * 0.95 * phaseSpeed
 
 	switch boss.State {
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
 		boss.State = model.EnemyPatrol
 		targetY := model.Clamp(player.Pos.Y+5.0, math.Max(14.0, room.EffectiveLavaY()+8.0), room.Height-10.0)
 		desired := model.Vec3{
-			X: math.Cos(rt.orbitAngle) * 7.8,
+			X: math.Cos(rt.orbitAngle) * orbitRadius,
 			Y: targetY + math.Sin(rt.orbitAngle*2.0)*1.5,
-			Z: math.Sin(rt.orbitAngle) * 7.8,
+			Z: math.Sin(rt.orbitAngle) * orbitRadius,
 		}
 		steer := desired.Sub(boss.Pos)
 		if steer.Len() > 0.2 {
-			boss.Vel = boss.Vel.Lerp(steer.Normalize().Scale(10.5*phaseSpeed), math.Min(1.0, 4.5*dt))
+			boss.Vel = boss.Vel.Lerp(steer.Normalize().Scale(10.0*phaseSpeed), math.Min(1.0, 4.5*dt))
 		}
 		boss.Yaw = yawToward(boss.Pos, player.Pos)
 		boss.Jiggle.AddImpulse(model.Vec3{Y: math.Sin(rt.orbitAngle*3.0) * 1.8 * dt})
@@ -553,11 +555,11 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 
 			switch atk {
 			case seraphAtkGale:
-				boss.StateTimer = 0.60 / phaseSpeed
+				boss.StateTimer = 0.85 / phaseSpeed
 			case seraphAtkBlades:
-				boss.StateTimer = 0.55 / phaseSpeed
+				boss.StateTimer = 0.80 / phaseSpeed
 			case seraphAtkSwoop:
-				boss.StateTimer = 0.65 / phaseSpeed
+				boss.StateTimer = 0.90 / phaseSpeed
 			}
 			boss.Jiggle.AddImpulse(model.Vec3{Y: 5.5})
 			state.QueueSoundAt(model.SoundBossRoar, boss.Pos, 0.9, 1.35)
@@ -565,7 +567,7 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 
 	case model.EnemyTelegraph:
 		boss.Vel = boss.Vel.Scale(math.Exp(-5.0 * dt))
-		if player.Alive && boss.StateTimer > 0.16 {
+		if player.Alive && boss.StateTimer > 0.24 {
 			rt.targetPos = player.Pos.Add(model.Vec3{Y: 1.0})
 			dir := rt.targetPos.Sub(boss.Pos)
 			if !dir.ApproxZero() {
@@ -583,8 +585,8 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 			case seraphAtkBlades:
 				boss.StateTimer = 0.30
 			case seraphAtkSwoop:
-				boss.StateTimer = 0.72
-				boss.Vel = rt.attackDir.Scale(22.0 * phaseSpeed)
+				boss.StateTimer = 0.90
+				boss.Vel = rt.attackDir.Scale(19.5 * phaseSpeed)
 				boss.Jiggle.AddImpulse(rt.attackDir.Scale(7.0))
 				state.QueueSoundAt(model.SoundDash, boss.Pos, 1.0, 1.15)
 			}
@@ -602,10 +604,10 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 			spawnBurstParticles(state, boss.Pos.Add(gustDir.Scale(1.8)), 4, color.RGBA{R: 92, G: 245, B: 235, A: 255}, 14.0)
 			if !rt.hitApplied && player.Alive {
 				toP := player.Pos.Add(model.Vec3{Y: 0.9}).Sub(boss.Pos)
-				if toP.Len() <= 13.5 && toP.Normalize().Dot(gustDir) >= 0.72 {
+				if toP.Len() <= 15.5 && toP.Normalize().Dot(gustDir) >= 0.72 {
 					rt.hitApplied = true
-					kb := 19.0
-					down := 6.5
+					kb := 16.5
+					down := 5.5
 					if player.ParachuteOpen {
 						kb *= 0.45
 						down *= 0.45
@@ -634,8 +636,8 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 					spawnEnemyProjectile(
 						state, -100-int(boss.BossType),
 						origin.Add(dir.Scale(boss.Radius+0.35)),
-						dir.Scale(28.0),
-						0.45, 18.0, 15.0, 5.5, 3.2,
+						dir.Scale(19.0),
+						0.45, 18.0, 14.0, 5.0, 4.2,
 						color.RGBA{R: 72, G: 245, B: 225, A: 255},
 					)
 				}
@@ -646,14 +648,14 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 		case seraphAtkSwoop:
 			if !rt.hitApplied && player.Alive && boss.Bounds().Expand(0.45).Intersects(player.Bounds()) {
 				rt.hitApplied = true
-				applyPlayerHit(state, 24.0, rt.attackDir.Horizontal(), 18.5, 6.0, boss.Pos, boss.Name)
+				applyPlayerHit(state, 22.0, rt.attackDir.Horizontal(), 17.0, 5.5, boss.Pos, boss.Name)
 			}
 		}
 
 		if boss.StateTimer <= 0 {
 			boss.State = model.EnemyRecover
-			boss.StateTimer = 0.90 / phaseSpeed
-			boss.AttackCooldown = 1.25 / phaseSpeed
+			boss.StateTimer = 1.00 / phaseSpeed
+			boss.AttackCooldown = 1.55 / phaseSpeed
 		}
 
 	case model.EnemyRecover:
@@ -675,15 +677,17 @@ func (bs *BossSystem) updateWindSeraph(state *model.GameState3D, boss *model.Bos
 func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *model.Boss3D, rt *bossRuntime, dt float64) {
 	room := state.Room
 	player := &state.Player
-	phaseSpeed := 1.0 + 0.16*float64(boss.Phase-1)
-	rt.orbitAngle += dt * 0.75
+	halfW := effectiveRoomHalfWidth(room)
+	anchorRadius := math.Min(halfW*0.18, 4.2)
+	phaseSpeed := 1.0 + 0.14*float64(boss.Phase-1)
+	rt.orbitAngle += dt * 0.70
 
 	// Gently track forge altitude near player while anchored around central forge tower.
 	targetY := model.Clamp(player.Pos.Y+3.0, math.Max(16.0, room.EffectiveLavaY()+9.0), room.Height-12.0)
 	anchor := model.Vec3{
-		X: boss.HomePos.X + math.Cos(rt.orbitAngle)*2.2,
+		X: boss.HomePos.X + math.Cos(rt.orbitAngle)*anchorRadius,
 		Y: targetY,
-		Z: boss.HomePos.Z + math.Sin(rt.orbitAngle)*2.2,
+		Z: boss.HomePos.Z + math.Sin(rt.orbitAngle)*anchorRadius,
 	}
 	boss.Vel = anchor.Sub(boss.Pos).Scale(2.5)
 
@@ -707,12 +711,12 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 				rt.barrageTimer = 0
 				switch atk {
 				case forgerAtkBarrage:
-					boss.StateTimer = 0.60 / phaseSpeed
+					boss.StateTimer = 0.78 / phaseSpeed
 				case forgerAtkAnvil:
-					boss.StateTimer = 0.70 / phaseSpeed
+					boss.StateTimer = 0.88 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: 7.0})
 				case forgerAtkSummon:
-					boss.StateTimer = 0.65 / phaseSpeed
+					boss.StateTimer = 0.80 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: 4.5})
 				}
 				state.QueueSoundAt(model.SoundBossRoar, boss.Pos, 0.9, 0.72)
@@ -725,7 +729,7 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 			boss.State = model.EnemyAttack
 			switch boss.AttackKind {
 			case forgerAtkBarrage:
-				boss.StateTimer = 1.35
+				boss.StateTimer = 1.40
 			case forgerAtkAnvil:
 				boss.StateTimer = 0.35
 			case forgerAtkSummon:
@@ -738,10 +742,10 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 		switch boss.AttackKind {
 		case forgerAtkBarrage:
 			// Rotate continuously while firing twin opposing brass/amber plasma bolts!
-			boss.Yaw = model.WrapAngle(boss.Yaw + 2.4*phaseSpeed*dt)
+			boss.Yaw = model.WrapAngle(boss.Yaw + 2.1*phaseSpeed*dt)
 			rt.barrageTimer -= dt
 			if rt.barrageTimer <= 0 {
-				rt.barrageTimer = 0.26 / phaseSpeed
+				rt.barrageTimer = 0.32 / phaseSpeed
 				origin := boss.Pos.Add(model.Vec3{Y: boss.Height * 0.52})
 				for side := 0; side < 2; side++ {
 					ang := boss.Yaw + float64(side)*math.Pi
@@ -753,8 +757,8 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 					spawnEnemyProjectile(
 						state, -100-int(boss.BossType),
 						origin.Add(dir.Scale(boss.Radius+0.4)),
-						dir.Scale(25.0),
-						0.42, 20.0, 14.5, 5.0, 3.2,
+						dir.Scale(20.5),
+						0.42, 20.0, 14.5, 5.0, 4.0,
 						color.RGBA{R: 255, G: 175, B: 45, A: 255},
 					)
 				}
@@ -768,12 +772,12 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 				boss.Jiggle.AddImpulse(model.Vec3{Y: -10.5})
 				state.TriggerShake(0.32, 0.36)
 				state.QueueSoundAt(model.SoundBounce, boss.Pos, 1.0, 0.48)
-				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 0.4}), 11.0, 26, color.RGBA{R: 255, G: 135, B: 38, A: 255})
+				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 0.4}), 12.0, 26, color.RGBA{R: 255, G: 135, B: 38, A: 255})
 
 				if player.Alive {
 					delta := player.Pos.Sub(boss.Pos)
-					if delta.HorizontalLen() <= 11.0 && math.Abs(delta.Y) <= 4.2 {
-						applyPlayerHit(state, 26.0, delta.Horizontal(), 18.5, 6.0, boss.Pos, boss.Name)
+					if delta.HorizontalLen() <= 12.0 && math.Abs(delta.Y) <= 4.2 {
+						applyPlayerHit(state, 26.0, delta.Horizontal(), 18.0, 6.0, boss.Pos, boss.Name)
 					}
 				}
 			}
@@ -791,8 +795,8 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 
 		if boss.StateTimer <= 0 {
 			boss.State = model.EnemyRecover
-			boss.StateTimer = 0.80 / phaseSpeed
-			boss.AttackCooldown = 1.30 / phaseSpeed
+			boss.StateTimer = 0.90 / phaseSpeed
+			boss.AttackCooldown = 1.50 / phaseSpeed
 		}
 
 	case model.EnemyRecover:
@@ -813,7 +817,7 @@ func (bs *BossSystem) updateClockworkForger(state *model.GameState3D, boss *mode
 func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *model.Boss3D, rt *bossRuntime, dt float64) {
 	room := state.Room
 	player := &state.Player
-	phaseSpeed := 1.0 + 0.18*float64(boss.Phase-1)
+	phaseSpeed := 1.0 + 0.16*float64(boss.Phase-1)
 
 	// Smoothly update active LavaPulseOffset surge curve!
 	if rt.lavaSurgeTimer > 0 {
@@ -846,7 +850,7 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 	case model.EnemyIdle, model.EnemyPatrol, model.EnemyChase:
 		boss.State = model.EnemyPatrol
 		if player.Alive {
-			boss.Yaw = turnYawToward(boss.Yaw, yawToward(boss.Pos, player.Pos), 3.6*dt)
+			boss.Yaw = turnYawToward(boss.Yaw, yawToward(boss.Pos, player.Pos), 3.4*dt)
 			if boss.AttackCooldown <= 0 {
 				atk := rt.attackIndex % 3
 				rt.attackIndex++
@@ -858,7 +862,7 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 
 				switch atk {
 				case leviathanAtkLavaSurge:
-					boss.StateTimer = 0.75 / phaseSpeed
+					boss.StateTimer = 0.85 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: 8.5})
 					state.AddNotification(model.Notification{
 						Title:    "ONDATA DI LAVA!",
@@ -867,10 +871,10 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 						MaxTimer: 2.8,
 					})
 				case leviathanAtkLeap:
-					boss.StateTimer = 0.60 / phaseSpeed
+					boss.StateTimer = 0.72 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: -6.5})
 				case leviathanAtkMeteors:
-					boss.StateTimer = 0.65 / phaseSpeed
+					boss.StateTimer = 0.78 / phaseSpeed
 					boss.Jiggle.AddImpulse(model.Vec3{Y: 6.0})
 				}
 				state.QueueSoundAt(model.SoundBossRoar, boss.Pos, 1.0, 0.65)
@@ -880,7 +884,7 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 	case model.EnemyTelegraph:
 		boss.Vel.X *= math.Exp(-10.0 * dt)
 		boss.Vel.Z *= math.Exp(-10.0 * dt)
-		if player.Alive {
+		if player.Alive && boss.StateTimer > 0.20 {
 			boss.Yaw = yawToward(boss.Pos, player.Pos)
 			rt.targetPos = player.Pos
 		}
@@ -891,15 +895,15 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 			case leviathanAtkLavaSurge:
 				boss.StateTimer = 0.50
 			case leviathanAtkLeap:
-				boss.StateTimer = 1.05
-				// Leap smoothly across arena platforms toward player's platform/position.
+				boss.StateTimer = 1.15
+				// Leap smoothly across the 48m arena platforms toward player's platform/position.
 				dest := findArenaLeapDestination(room, boss.Pos, rt.targetPos)
-				flightT := 0.90
+				flightT := 1.00
 				diff := dest.Sub(boss.Pos)
 				boss.Vel = model.Vec3{
-					X: model.Clamp(diff.X/flightT, -18.0, 18.0),
+					X: model.Clamp(diff.X/flightT, -22.0, 22.0),
 					Y: model.Clamp((diff.Y+0.5*model.Gravity*flightT*flightT)/flightT, 10.0, 24.0),
-					Z: model.Clamp(diff.Z/flightT, -18.0, 18.0),
+					Z: model.Clamp(diff.Z/flightT, -22.0, 22.0),
 				}
 				boss.Jiggle.AddImpulse(model.Vec3{Y: 8.5})
 				state.QueueSoundAt(model.SoundJump, boss.Pos, 1.0, 0.55)
@@ -930,10 +934,10 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 				boss.Jiggle.AddImpulse(model.Vec3{Y: -10.0})
 				state.TriggerShake(0.30, 0.34)
 				state.QueueSoundAt(model.SoundBounce, boss.Pos, 1.0, 0.55)
-				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 0.3}), 7.2, 20, color.RGBA{R: 215, G: 68, B: 255, A: 255})
+				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 0.3}), 7.8, 20, color.RGBA{R: 215, G: 68, B: 255, A: 255})
 				if player.Alive {
 					delta := player.Pos.Sub(boss.Pos)
-					if delta.HorizontalLen() <= 7.2 && math.Abs(delta.Y) <= 3.5 {
+					if delta.HorizontalLen() <= 7.8 && math.Abs(delta.Y) <= 3.5 {
 						applyPlayerHit(state, 26.0, delta.Horizontal(), 19.5, 7.0, boss.Pos, boss.Name)
 					}
 				}
@@ -950,9 +954,9 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 				for i := 0; i < count; i++ {
 					ang := (2.0 * math.Pi * float64(i)) / float64(count)
 					target := rt.targetPos.Add(model.Vec3{
-						X: math.Cos(ang) * 2.2,
+						X: math.Cos(ang) * 2.6,
 						Y: 0.5,
-						Z: math.Sin(ang) * 2.2,
+						Z: math.Sin(ang) * 2.6,
 					})
 					dir := target.Sub(origin).Normalize()
 					if dir.ApproxZero() {
@@ -961,8 +965,8 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 					spawnEnemyProjectile(
 						state, -100-int(boss.BossType),
 						origin.Add(dir.Scale(boss.Radius+0.3)),
-						dir.Scale(23.5),
-						0.60, 24.0, 16.5, 8.0, 3.8,
+						dir.Scale(21.5),
+						0.60, 24.0, 16.5, 8.0, 4.2,
 						color.RGBA{R: 255, G: 64, B: 92, A: 255},
 					)
 				}
@@ -973,8 +977,8 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 
 		if boss.StateTimer <= 0 {
 			boss.State = model.EnemyRecover
-			boss.StateTimer = 0.85 / phaseSpeed
-			boss.AttackCooldown = 1.35 / phaseSpeed
+			boss.StateTimer = 0.90 / phaseSpeed
+			boss.AttackCooldown = 1.45 / phaseSpeed
 		}
 
 	case model.EnemyRecover:
@@ -998,8 +1002,10 @@ func (bs *BossSystem) updateObsidianLeviathan(state *model.GameState3D, boss *mo
 func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model.Boss3D, rt *bossRuntime, dt float64) {
 	room := state.Room
 	player := &state.Player
-	phaseSpeed := 1.0 + 0.22*float64(boss.Phase-1)
-	rt.orbitAngle += dt * 1.1 * phaseSpeed
+	halfW := effectiveRoomHalfWidth(room)
+	ringRadius := math.Min(halfW*0.58, 14.0)
+	phaseSpeed := 1.0 + 0.18*float64(boss.Phase-1)
+	rt.orbitAngle += dt * 1.0 * phaseSpeed
 
 	// Phase 3 Enraged Lava-Pressure Finale: continuously pulses LavaPulseOffset high!
 	if boss.Phase >= 3 {
@@ -1010,9 +1016,9 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 
 	// Hover smoothly around current anchor with regal vertical bobbing.
 	hoverTarget := boss.HomePos.Add(model.Vec3{
-		X: math.Cos(rt.orbitAngle) * 1.8,
+		X: math.Cos(rt.orbitAngle) * 2.2,
 		Y: math.Sin(rt.orbitAngle*1.7) * 1.2,
-		Z: math.Sin(rt.orbitAngle) * 1.8,
+		Z: math.Sin(rt.orbitAngle) * 2.2,
 	})
 	boss.Vel = hoverTarget.Sub(boss.Pos).Scale(3.2)
 
@@ -1045,14 +1051,14 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 				rt.firedAction = false
 				rt.hitApplied = false
 				rt.targetPos = player.Pos.Add(model.Vec3{Y: 1.0})
-				boss.StateTimer = 0.58 / phaseSpeed
+				boss.StateTimer = 0.72 / phaseSpeed
 				boss.Jiggle.AddImpulse(model.Vec3{Y: 6.5})
 				state.QueueSoundAt(model.SoundBossRoar, boss.Pos, 0.95, 1.15)
 			}
 		}
 
 	case model.EnemyTelegraph:
-		if player.Alive {
+		if player.Alive && boss.StateTimer > 0.20 {
 			boss.Yaw = yawToward(boss.Pos, player.Pos)
 			rt.targetPos = player.Pos.Add(model.Vec3{Y: 1.0})
 		}
@@ -1079,7 +1085,7 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 				rt.firedAction = true
 				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 2.2}), 4.5, 16, color.RGBA{R: 255, G: 215, B: 64, A: 255})
 
-				// Teleport across 4 aerial golden ring anchors tracking player's ascent.
+				// Teleport across 4 aerial golden ring anchors spanning the 48m summit arena.
 				rt.teleportNode = (rt.teleportNode + 1) % 4
 				ringAng := float64(rt.teleportNode)*(math.Pi*0.5) + math.Pi*0.25
 				altY := model.Clamp(player.Pos.Y+6.5, math.Max(18.0, room.EffectiveLavaY()+10.0), room.Height-10.0)
@@ -1087,9 +1093,9 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 					altY = model.Clamp(math.Max(altY, boss.Pos.Y+5.0), 22.0, room.Height-8.0)
 				}
 				dest := model.Vec3{
-					X: math.Cos(ringAng) * 8.2,
+					X: math.Cos(ringAng) * ringRadius,
 					Y: altY,
-					Z: math.Sin(ringAng) * 8.2,
+					Z: math.Sin(ringAng) * ringRadius,
 				}
 				boss.Pos = dest
 				boss.HomePos = dest
@@ -1107,8 +1113,8 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 				spawnEnemyProjectile(
 					state, -100-int(boss.BossType),
 					origin.Add(dir.Scale(boss.Radius+0.4)),
-					dir.Scale(30.0),
-					0.45, 22.0, 15.5, 6.0, 3.2,
+					dir.Scale(23.5),
+					0.45, 22.0, 15.5, 6.0, 4.0,
 					color.RGBA{R: 255, G: 215, B: 64, A: 255},
 				)
 			}
@@ -1130,8 +1136,8 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 					spawnEnemyProjectile(
 						state, -100-int(boss.BossType),
 						origin.Add(dir.Scale(boss.Radius+0.4)),
-						dir.Scale(27.0),
-						0.42, 22.0, 15.0, 6.0, 3.4,
+						dir.Scale(22.0),
+						0.42, 22.0, 15.0, 6.0, 4.0,
 						color.RGBA{R: 255, G: 205, B: 56, A: 255},
 					)
 				}
@@ -1145,11 +1151,11 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 				boss.Jiggle.AddImpulse(model.Vec3{Y: -9.0})
 				state.TriggerShake(0.32, 0.36)
 				state.QueueSoundAt(model.SoundBossPhase, boss.Pos, 0.95, 0.78)
-				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 1.5}), 12.5, 26, color.RGBA{R: 210, G: 130, B: 255, A: 255})
+				spawnRingParticles(state, boss.Pos.Add(model.Vec3{Y: 1.5}), 14.5, 26, color.RGBA{R: 210, G: 130, B: 255, A: 255})
 
 				if player.Alive {
 					delta := player.Pos.Sub(boss.Pos)
-					if delta.Len() <= 13.0 {
+					if delta.Len() <= 14.5 {
 						applyPlayerHit(state, 24.0, delta.Horizontal(), 20.0, 8.5, boss.Pos, boss.Name)
 					}
 				}
@@ -1168,8 +1174,8 @@ func (bs *BossSystem) updateBabelArchitect(state *model.GameState3D, boss *model
 
 		if boss.StateTimer <= 0 {
 			boss.State = model.EnemyRecover
-			boss.StateTimer = 0.65 / phaseSpeed
-			boss.AttackCooldown = 1.05 / phaseSpeed
+			boss.StateTimer = 0.75 / phaseSpeed
+			boss.AttackCooldown = 1.20 / phaseSpeed
 		}
 
 	case model.EnemyRecover:
@@ -1247,10 +1253,7 @@ func summonBossDrones(state *model.GameState3D, boss *model.Boss3D, count int) i
 		}
 	}
 	spawned := 0
-	halfW := room.HalfWidth
-	if halfW <= 0 {
-		halfW = model.RoomHalfWidth
-	}
+	halfW := effectiveRoomHalfWidth(room)
 	for i := 0; i < count && aliveDrones+spawned < maxBossSummonedDrones; i++ {
 		side := 1.0
 		if i%2 == 1 {
@@ -1272,10 +1275,7 @@ func summonBossDrones(state *model.GameState3D, boss *model.Boss3D, count int) i
 }
 
 func stepBossGroundedPhysics(room *model.FloorRoom3D, boss *model.Boss3D, dt float64) {
-	halfW := room.HalfWidth
-	if halfW <= 0 {
-		halfW = model.RoomHalfWidth
-	}
+	halfW := effectiveRoomHalfWidth(room)
 	roomH := room.Height
 	if roomH <= 0 {
 		roomH = model.RoomHeight
@@ -1323,10 +1323,7 @@ func stepBossGroundedPhysics(room *model.FloorRoom3D, boss *model.Boss3D, dt flo
 }
 
 func stepBossAerialPhysics(room *model.FloorRoom3D, boss *model.Boss3D, dt float64) {
-	halfW := room.HalfWidth
-	if halfW <= 0 {
-		halfW = model.RoomHalfWidth
-	}
+	halfW := effectiveRoomHalfWidth(room)
 	roomH := room.Height
 	if roomH <= 0 {
 		roomH = model.RoomHeight
@@ -1353,10 +1350,7 @@ func stepBossAerialPhysics(room *model.FloorRoom3D, boss *model.Boss3D, dt float
 }
 
 func hitPillarOrWall(room *model.FloorRoom3D, boss *model.Boss3D) bool {
-	halfW := room.HalfWidth
-	if halfW <= 0 {
-		halfW = model.RoomHalfWidth
-	}
+	halfW := effectiveRoomHalfWidth(room)
 	limit := halfW - boss.Radius - 0.15
 	if math.Abs(boss.Pos.X) >= limit || math.Abs(boss.Pos.Z) >= limit {
 		return true

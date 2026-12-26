@@ -8,10 +8,12 @@ import (
 	"the-babel-tower/internal/model"
 )
 
-// Renderer is the 3D flat-shaded minimalist renderer + Italian HUD for The Babel Tower 3D.
+// Renderer is the smooth Gouraud-shaded 3D renderer + modern TrueType/pixel-art HUD
+// for The Babel Tower 3D v2.
 type Renderer struct {
-	pipe     *Pipeline3D
-	whiteTex *ebiten.Image
+	pipe        *Pipeline3D
+	whiteTex    *ebiten.Image
+	previewRoom *model.FloorRoom3D
 }
 
 // NewRenderer creates a new 3D Renderer with pre-allocated reusable triangle buffers.
@@ -72,14 +74,14 @@ func (r *Renderer) BuildScene(state *model.GameState3D) {
 	}
 }
 
-// Draw renders the full 3D scene, projected overlays, and minimalist Italian HUD to screen.
+// Draw renders the full 3D scene, projected overlays, and modern Italian UI/HUD to screen.
 func (r *Renderer) Draw(screen *ebiten.Image, state *model.GameState3D, items model.ItemSystem3D) {
 	if screen == nil || state == nil {
 		return
 	}
 
 	if state.Phase == model.PhaseTitle {
-		r.drawTitleScreen(screen, state)
+		r.drawTitleScreen(screen, state, items)
 		return
 	}
 
@@ -91,26 +93,25 @@ func (r *Renderer) Draw(screen *ebiten.Image, state *model.GameState3D, items mo
 
 	// Fill atmospheric sky/void backdrop before flushing 3D geometry.
 	screen.Fill(theme.FogColor)
-	// Subtle upper-sky dome tint to enhance vertical depth when looking up the 100m shaft.
 	vector.FillRect(screen, 0, 0, float32(model.ScreenWidth), float32(model.ScreenHeight)*0.42, withAlpha(theme.SkyTopColor, 120), false)
 
-	// Build and GPU-flush all 3D flat-shaded triangles.
+	// Build and GPU-flush all 3D Gouraud-shaded triangles.
 	r.BuildScene(state)
 	r.pipe.Flush(screen, r.ensureWhiteTex())
 
 	// 3D-projected world overlays (enemy HP bars + floating damage numbers).
 	r.drawProjectedOverlays(screen, state)
 
-	// Minimalist Italian HUD.
+	// Modern uncluttered Italian HUD.
 	r.drawHUD(screen, state, items, theme)
-	r.drawNotifications(screen, state)
+	r.drawNotifications(screen, state, items)
 
 	// Modal overlays & screens.
 	switch state.Phase {
 	case model.PhaseFloorTransition:
 		r.drawFloorTransition(screen, state)
 	case model.PhasePaused:
-		r.drawPauseOverlay(screen)
+		r.drawPauseOverlay(screen, state)
 	case model.PhaseGameOver:
 		r.drawEndScreen(screen, state, false)
 	case model.PhaseVictory:

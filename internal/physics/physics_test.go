@@ -374,14 +374,14 @@ func TestFirstThirdPersonCameraToggleAndWallPullIn(t *testing.T) {
 		t.Fatalf("expected full 3rd-person dist in open space, got %.2f", openDist)
 	}
 
-	// Move player right up against the +Z shaft wall (Z=14.4) looking -Z (camera wants +Z behind player).
-	st.Player.Pos = model.Vec3{X: 0, Y: 0, Z: 14.4}
+	// Move player right up against the +Z shaft wall looking -Z (camera wants +Z behind player).
+	st.Player.Pos = model.Vec3{X: 0, Y: 0, Z: model.RoomHalfWidth - 0.6}
 	st.Player.Yaw = 0
 	st.Player.Pitch = 0
 	eng.Step(st, model.InputState3D{}, nil, rng, testDT)
 
 	if st.Camera.Pos.Z >= model.RoomHalfWidth {
-		t.Fatalf("expected 3rd-person camera never to clip outside shaft wall (+15), got Z=%.2f", st.Camera.Pos.Z)
+		t.Fatalf("expected 3rd-person camera never to clip outside shaft wall (+%.1f), got Z=%.2f", model.RoomHalfWidth, st.Camera.Pos.Z)
 	}
 	if st.Camera.ThirdPersonDist >= openDist-1.5 {
 		t.Fatalf("expected wall raycast pull-in to shorten ThirdPersonDist (open=%.2f, nearWall=%.2f)", openDist, st.Camera.ThirdPersonDist)
@@ -955,7 +955,7 @@ func TestVerifierFixesBossRewardsBulwarkAndCameraShakeBounds(t *testing.T) {
 	stCam.Player.ThirdPerson = true
 	stCam.Camera.ThirdPerson = true
 	stCam.Camera.Blend = 1.0
-	stCam.Player.Pos = model.Vec3{X: 0, Y: 1.0, Z: 14.5}
+	stCam.Player.Pos = model.Vec3{X: 0, Y: 1.0, Z: model.RoomHalfWidth - 0.5}
 	stCam.Player.Yaw = 0
 	stCam.TriggerShake(0.5, 0.45)
 	stCam.Camera.Jiggle.Pos = model.Vec3{Z: 0.35}
@@ -968,4 +968,301 @@ func TestVerifierFixesBossRewardsBulwarkAndCameraShakeBounds(t *testing.T) {
 		t.Fatalf("expected Camera.ShakeTime to decay, got %.3f", stCam.Camera.ShakeTime)
 	}
 }
+
+func TestObstaclesV2AllFiveArchetypes(t *testing.T) {
+	eng := physics.NewEngine()
+	rng := rand.New(rand.NewSource(42))
+
+	// 1. ObstaclePendulum: swings smoothly around Anchor and deals 10 HP + knockback + i-frames + jiggle + shake + SFX.
+	stPend := newTestState(2, []model.Platform3D{baseFloorPlatform()})
+	stPend.Room.Obstacles = []model.Obstacle3D{
+		{
+			ID:        1,
+			Type:      model.ObstaclePendulum,
+			Anchor:    model.Vec3{X: 0, Y: 5.0, Z: 0},
+			Size:      model.Vec3{X: 0.85, Y: 4.0, Z: 0.85}, // X=bob radius, Y=arm length
+			Axis:      model.Vec3{X: 1, Y: 0, Z: 0},
+			Phase:     0,
+			Speed:     2.0,
+			Amplitude: 0.9,
+			Jiggle:    model.NewJiggleSpring1D(220, 14, 0.45),
+		},
+	}
+	// Place player safely away first to verify smooth swing updates obs.Pos.
+	stPend.Player.Pos = model.Vec3{X: 8, Y: 0, Z: 8}
+	eng.Step(stPend, model.InputState3D{}, nil, rng, testDT)
+	pos1 := stPend.Room.Obstacles[0].Pos
+	stepN(eng, stPend, model.InputState3D{}, nil, rng, 15)
+	pos2 := stPend.Room.Obstacles[0].Pos
+	if math.Abs(pos2.X-pos1.X) < 0.25 {
+		t.Fatalf("expected pendulum bob to swing along X, pos1=%+v pos2=%+v", pos1, pos2)
+	}
+	// Move player directly onto bob position to verify hit, 10 HP damage, knockback, i-frames, jiggle, shake, SFX.
+	stPend.SoundQueue = nil
+	stPend.Player.Pos = model.Vec3{X: pos2.X, Y: 0, Z: pos2.Z}
+	hpBefore := stPend.Player.HP
+	eng.Step(stPend, model.InputState3D{}, nil, rng, testDT)
+	if math.Abs((hpBefore-stPend.Player.HP)-10.0) > 0.01 {
+		t.Fatalf("expected pendulum to deal 10 HP damage, lost %.2f", hpBefore-stPend.Player.HP)
+	}
+	if stPend.Player.InvulnTimer <= 0 {
+		t.Fatalf("expected pendulum hit to grant i-frames")
+	}
+	if stPend.Player.Vel.HorizontalLen() < 3.0 {
+		t.Fatalf("expected pendulum hit to apply horizontal knockback, vel=%+v", stPend.Player.Vel)
+	}
+	if math.Abs(stPend.Room.Obstacles[0].Jiggle.Vel) < 0.5 {
+		t.Fatalf("expected pendulum hit to kick obs.Jiggle, vel=%.3f", stPend.Room.Obstacles[0].Jiggle.Vel)
+	}
+	if stPend.Camera.ShakeTime <= 0 {
+		t.Fatalf("expected pendulum hit to shake camera")
+	}
+	if !hasSound(stPend.SoundQueue, model.SoundEnemyHit) {
+		t.Fatalf("expected pendulum hit to queue SoundEnemyHit")
+	}
+
+	// 2. ObstacleSweeper: rotates around Anchor; player can jump over or crouch-slide under, standing gets shoved.
+	stSweep := newTestState(2, []model.Platform3D{baseFloorPlatform()})
+	stSweep.Room.Obstacles = []model.Obstacle3D{
+		{
+			ID:     2,
+			Type:   model.ObstacleSweeper,
+			Anchor: model.Vec3{X: 0, Y: 0.70, Z: 0},
+			Size:   model.Vec3{X: 4.5, Y: 0.22, Z: 0.22},
+			Phase:  0,
+			Speed:  1.8,
+			Jiggle: model.NewJiggleSpring1D(220, 14, 0.45),
+		},
+	}
+	// Player high above bar (jumping over): no hit!
+	stSweep.Player.Pos = model.Vec3{X: 2.0, Y: 1.5, Z: 0}
+	stSweep.Player.Vel = model.Vec3{Y: 2.0}
+	stSweep.Player.Grounded = false
+	hpBefore = stSweep.Player.HP
+	eng.Step(stSweep, model.InputState3D{}, nil, rng, testDT)
+	if stSweep.Player.HP != hpBefore {
+		t.Fatalf("expected jumping player to clear low sweeper bar, HP %.1f -> %.1f", hpBefore, stSweep.Player.HP)
+	}
+	if stSweep.Room.Obstacles[0].Phase <= 0 {
+		t.Fatalf("expected sweeper Phase to advance, got %.4f", stSweep.Room.Obstacles[0].Phase)
+	}
+	// Crouch-slide under a chest-high sweeper bar (Y=1.45): no hit!
+	stSweep.Room.Obstacles[0].Anchor.Y = 1.45
+	stSweep.Room.Obstacles[0].Phase = 0
+	stSweep.Player.Pos = model.Vec3{X: 2.0, Y: 0, Z: 0}
+	stSweep.Player.Grounded = true
+	stSweep.Player.Crouching = true
+	eng.Step(stSweep, model.InputState3D{CrouchHeld: true}, nil, rng, testDT)
+	if stSweep.Player.HP != hpBefore {
+		t.Fatalf("expected crouching player to duck under high sweeper bar, HP %.1f -> %.1f", hpBefore, stSweep.Player.HP)
+	}
+	// Standing player in path of sweeper bar: gets hit, shoved sideways + downward, and i-frames!
+	stSweep.Room.Obstacles[0].Phase = 0
+	stSweep.Player.Crouching = false
+	stSweep.Player.Pos = model.Vec3{X: 2.0, Y: 0, Z: 0}
+	stSweep.Player.Vel = model.Vec3Zero()
+	eng.Step(stSweep, model.InputState3D{}, nil, rng, testDT)
+	if stSweep.Player.HP >= hpBefore {
+		t.Fatalf("expected standing player to be hit by sweeper bar")
+	}
+	if stSweep.Player.Vel.HorizontalLen() < 4.0 || stSweep.Player.Vel.Y >= 0 {
+		t.Fatalf("expected sweeper hit to shove sideways + downward, vel=%+v", stSweep.Player.Vel)
+	}
+	if stSweep.Player.InvulnTimer <= 0 {
+		t.Fatalf("expected sweeper hit to grant i-frames")
+	}
+
+	// 3. ObstacleLaserGate: cycles OFF (2.2s) -> TELEGRAPH (0.8s) -> ACTIVE (1.8s); damages only when ACTIVE.
+	stLaser := newTestState(3, []model.Platform3D{baseFloorPlatform()})
+	stLaser.Room.Obstacles = []model.Obstacle3D{
+		{
+			ID:         3,
+			Type:       model.ObstacleLaserGate,
+			Anchor:     model.Vec3{X: 0, Y: 1.0, Z: 0},
+			Size:       model.Vec3{X: 3.0, Y: 0.9, Z: 0.24},
+			Axis:       model.Vec3{X: 1, Y: 0, Z: 0},
+			Speed:      1.0,
+			CycleTimer: 0.0,
+		},
+	}
+	stLaser.Player.Pos = model.Vec3{X: 0, Y: 0, Z: 0}
+	hpBefore = stLaser.Player.HP
+	// During OFF phase (t = 1.0s): neither Telegraphing nor Active, no damage.
+	stLaser.Room.Obstacles[0].CycleTimer = 1.0
+	eng.Step(stLaser, model.InputState3D{}, nil, rng, testDT)
+	if stLaser.Room.Obstacles[0].Telegraphing || stLaser.Room.Obstacles[0].Active {
+		t.Fatalf("expected OFF phase at 1.0s, got telegraph=%v active=%v",
+			stLaser.Room.Obstacles[0].Telegraphing, stLaser.Room.Obstacles[0].Active)
+	}
+	if stLaser.Player.HP != hpBefore {
+		t.Fatalf("expected no laser damage during OFF phase")
+	}
+	// During TELEGRAPH phase (t = 2.5s): Telegraphing=true, Active=false, no damage.
+	stLaser.Room.Obstacles[0].CycleTimer = 2.5
+	eng.Step(stLaser, model.InputState3D{}, nil, rng, testDT)
+	if !stLaser.Room.Obstacles[0].Telegraphing || stLaser.Room.Obstacles[0].Active {
+		t.Fatalf("expected TELEGRAPH phase at 2.5s, got telegraph=%v active=%v",
+			stLaser.Room.Obstacles[0].Telegraphing, stLaser.Room.Obstacles[0].Active)
+	}
+	if stLaser.Player.HP != hpBefore {
+		t.Fatalf("expected no laser damage during TELEGRAPH phase")
+	}
+	// During ACTIVE phase (t = 3.2s): Active=true, Telegraphing=false, deals 12 HP + knockback + i-frames.
+	stLaser.Room.Obstacles[0].CycleTimer = 3.2
+	eng.Step(stLaser, model.InputState3D{}, nil, rng, testDT)
+	if !stLaser.Room.Obstacles[0].Active || stLaser.Room.Obstacles[0].Telegraphing {
+		t.Fatalf("expected ACTIVE phase at 3.2s, got telegraph=%v active=%v",
+			stLaser.Room.Obstacles[0].Telegraphing, stLaser.Room.Obstacles[0].Active)
+	}
+	if math.Abs((hpBefore-stLaser.Player.HP)-12.0) > 0.01 {
+		t.Fatalf("expected ACTIVE laser gate to deal 12 HP, lost %.2f", hpBefore-stLaser.Player.HP)
+	}
+	if stLaser.Player.InvulnTimer <= 0 || stLaser.Player.Vel.HorizontalLen() < 3.0 {
+		t.Fatalf("expected laser hit knockback and i-frames, invuln=%.2f vel=%+v",
+			stLaser.Player.InvulnTimer, stLaser.Player.Vel)
+	}
+
+	// 4. ObstacleUpdraft: smoothly lifts player upward, with extra lift when ParachuteOpen, and spawns particles.
+	stUp := newTestState(4, []model.Platform3D{baseFloorPlatform()})
+	stUp.Room.Obstacles = []model.Obstacle3D{
+		{
+			ID:     4,
+			Type:   model.ObstacleUpdraft,
+			Anchor: model.Vec3{X: 0, Y: 0, Z: 0},
+			Size:   model.Vec3{X: 2.8, Y: 14.0, Z: 2.8},
+			Speed:  30.0,
+		},
+	}
+	stUp.Player.Pos = model.Vec3{X: 0, Y: 1.0, Z: 0}
+	stUp.Player.Grounded = false
+	for i := 0; i < 45; i++ {
+		stUp.TickCount++
+		eng.Step(stUp, model.InputState3D{}, nil, rng, testDT)
+	}
+	normalLiftY := stUp.Player.Pos.Y
+	if normalLiftY <= 2.5 {
+		t.Fatalf("expected updraft to lift player smoothly upward, got Y=%.2f", normalLiftY)
+	}
+	if len(stUp.Particles) == 0 {
+		t.Fatalf("expected updraft to spawn rising wind particles")
+	}
+	// Compare with ParachuteOpen: must gain even more altitude!
+	stUpPara := newTestState(4, []model.Platform3D{baseFloorPlatform()})
+	stUpPara.Room.Obstacles = []model.Obstacle3D{
+		{
+			ID:     4,
+			Type:   model.ObstacleUpdraft,
+			Anchor: model.Vec3{X: 0, Y: 0, Z: 0},
+			Size:   model.Vec3{X: 2.8, Y: 14.0, Z: 2.8},
+			Speed:  30.0,
+		},
+	}
+	stUpPara.Player.Pos = model.Vec3{X: 0, Y: 1.0, Z: 0}
+	stUpPara.Player.Grounded = false
+	stUpPara.Player.Stats.HasParachute = true
+	stUpPara.Player.ParachuteOpen = true
+	for i := 0; i < 45; i++ {
+		stUpPara.TickCount++
+		eng.Step(stUpPara, model.InputState3D{JumpHeld: true}, nil, rng, testDT)
+	}
+	if stUpPara.Player.Pos.Y <= normalLiftY+0.5 {
+		t.Fatalf("expected ParachuteOpen to grant extra updraft lift (normal=%.2f, parachute=%.2f)",
+			normalLiftY, stUpPara.Player.Pos.Y)
+	}
+
+	// 5. ObstacleBumper: bounces player outward & upward (Vel.Y >= 10.5), kicks obs.Jiggle, queues SoundBounce.
+	stBump := newTestState(5, []model.Platform3D{baseFloorPlatform()})
+	stBump.Room.Obstacles = []model.Obstacle3D{
+		{
+			ID:     5,
+			Type:   model.ObstacleBumper,
+			Anchor: model.Vec3{X: 0, Y: 1.0, Z: 0},
+			Pos:    model.Vec3{X: 0, Y: 1.0, Z: 0},
+			Size:   model.Vec3{X: 1.0, Y: 1.0, Z: 1.0},
+			Jiggle: model.NewJiggleSpring1D(220, 14, 0.45),
+		},
+	}
+	stBump.Player.Pos = model.Vec3{X: 0.9, Y: 0.2, Z: 0}
+	stBump.Player.Grounded = false
+	stBump.SoundQueue = nil
+	eng.Step(stBump, model.InputState3D{}, nil, rng, testDT)
+	if stBump.Player.Vel.Y < 10.5 {
+		t.Fatalf("expected bumper bounce Vel.Y >= 10.5, got %.2f", stBump.Player.Vel.Y)
+	}
+	if stBump.Player.Vel.X <= 4.0 {
+		t.Fatalf("expected bumper to bounce player outward (+X), got Vel=%+v", stBump.Player.Vel)
+	}
+	if math.Abs(stBump.Room.Obstacles[0].Jiggle.Vel) < 1.0 {
+		t.Fatalf("expected bumper bounce to kick obs.Jiggle, vel=%.3f", stBump.Room.Obstacles[0].Jiggle.Vel)
+	}
+	if !hasSound(stBump.SoundQueue, model.SoundBounce) {
+		t.Fatalf("expected bumper bounce to queue SoundBounce")
+	}
+}
+
+func TestSlotMachinePromptTriesAndExhausted(t *testing.T) {
+	eng := physics.NewEngine()
+	rng := rand.New(rand.NewSource(99))
+	st := newTestState(1, []model.Platform3D{baseFloorPlatform()})
+	st.Player.Coins = 500
+	st.Player.Pos = model.Vec3{X: 0, Y: 0, Z: 0}
+	st.Room.SlotMachines = []model.SlotMachine{
+		{
+			ID:          77,
+			Pos:         model.Vec3{X: 0, Y: 0, Z: -1.5},
+			MaxUses:     model.SlotMaxUses,
+			LeverJiggle: model.NewJiggleSpring1D(160, 6.8, 0.45),
+		},
+	}
+
+	// Initial prompt shows 10 Monete and 3/3 tries.
+	eng.Step(st, model.InputState3D{}, nil, rng, testDT)
+	wantPrompt := "[E] Slot Machine (10 Monete) — Tentativi: 3/3  [Q/Rotella: puntata]"
+	if st.InteractPrompt != wantPrompt {
+		t.Fatalf("unexpected Slot prompt:\n got: %q\nwant: %q", st.InteractPrompt, wantPrompt)
+	}
+
+	// Spin 3 times (finishing each spin animation) -> UsesRemaining: 3 -> 2 -> 1 -> 0.
+	for spin := 1; spin <= 3; spin++ {
+		coinsBefore := st.Player.Coins
+		eng.Step(st, model.InputState3D{InteractPressed: true}, nil, rng, testDT)
+		if st.Player.Coins != coinsBefore-10 {
+			t.Fatalf("spin %d: expected 10 coins deducted, got %d -> %d", spin, coinsBefore, st.Player.Coins)
+		}
+		// Advance past SlotSpinDuration so machine finishes spinning.
+		stepN(eng, st, model.InputState3D{}, nil, rng, 80)
+		if st.Room.SlotMachines[0].Spinning {
+			t.Fatalf("spin %d: expected slot to finish spinning", spin)
+		}
+	}
+
+	if !st.Room.SlotMachines[0].Exhausted() || st.Room.SlotMachines[0].UsesRemaining() != 0 {
+		t.Fatalf("expected slot machine to be exhausted after 3 uses, uses=%d rem=%d",
+			st.Room.SlotMachines[0].Uses, st.Room.SlotMachines[0].UsesRemaining())
+	}
+
+	// Exhausted prompt must be exact and pressing E must NOT deduct coins or spin.
+	coinsAtExhausted := st.Player.Coins
+	eng.Step(st, model.InputState3D{InteractPressed: true}, nil, rng, testDT)
+	if st.InteractPrompt != "Slot Machine Esaurita (0/3)" {
+		t.Fatalf("expected exhausted prompt %q, got %q", "Slot Machine Esaurita (0/3)", st.InteractPrompt)
+	}
+	if st.Player.Coins != coinsAtExhausted {
+		t.Fatalf("expected exhausted slot E press to deduct 0 coins, %d -> %d", coinsAtExhausted, st.Player.Coins)
+	}
+	if st.Room.SlotMachines[0].Spinning {
+		t.Fatalf("expected exhausted slot not to spin on E press")
+	}
+}
+
+func hasSound(queue []model.SoundEvent, want model.SoundEventType) bool {
+	for _, ev := range queue {
+		if ev.Type == want {
+			return true
+		}
+	}
+	return false
+}
+
+
 

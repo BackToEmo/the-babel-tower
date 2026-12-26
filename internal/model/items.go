@@ -134,17 +134,20 @@ const (
 
 // SlotMachine is a 3D RNG gambling shrine placed inside tower rooms.
 type SlotMachine struct {
-	ID             int
-	Pos            Vec3 // base center position in meters
-	Yaw            float64
-	SelectedTier   int // index 0..4 into SlotBetTiers {10, 50, 100, 200, 1000}
-	SpinTimer      float64
-	Spinning       bool
-	LastResult     SlotResultKind
-	LastResultText string
-	Uses           int
-	LeverJiggle    JiggleSpring1D
-	ReelAngles     [3]float64
+	ID              int
+	Pos             Vec3 // base center position in meters
+	Yaw             float64
+	SelectedTier    int // index 0..4 into SlotBetTiers {10, 50, 100, 200, 1000}
+	SpinTimer       float64
+	Spinning        bool
+	LastResult      SlotResultKind
+	LastResultText  string
+	LastWon         bool
+	LastOutcomeText string
+	Uses            int
+	MaxUses         int // default SlotMaxUses (3)
+	LeverJiggle     JiggleSpring1D
+	ReelAngles      [3]float64
 }
 
 // CurrentBet returns the coin cost for the machine's currently selected tier.
@@ -157,6 +160,28 @@ func (s SlotMachine) CurrentBet() int {
 		idx = len(SlotBetTiers) - 1
 	}
 	return SlotBetTiers[idx]
+}
+
+// UsesRemaining returns how many spins remain on this Slot Machine (0 when exhausted).
+func (s SlotMachine) UsesRemaining() int {
+	maxUses := s.MaxUses
+	if maxUses <= 0 {
+		maxUses = SlotMaxUses
+	}
+	rem := maxUses - s.Uses
+	if rem < 0 {
+		return 0
+	}
+	return rem
+}
+
+// Exhausted reports whether the Slot Machine has reached its maximum allowed uses.
+func (s SlotMachine) Exhausted() bool {
+	maxUses := s.MaxUses
+	if maxUses <= 0 {
+		maxUses = SlotMaxUses
+	}
+	return s.Uses >= maxUses
 }
 
 // ParkourIdol is a 3D risk-reward shrine that grants a random run-long buff or debuff.
