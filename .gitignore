@@ -1,0 +1,13 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Go build artifacts (keep dist/TheBabelTower.exe for easy download)
+*.test
+*.out
+coverage.txt
+dist/the-babel-tower
